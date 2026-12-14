@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#1b2a5a"/>
+      <stop offset="1" stop-color="#05070f"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset=".45" stop-color="#ffaa33"/>
+      <stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <g fill="#fff">
+    <circle cx="80" cy="90" r="4"/><circle cx="420" cy="70" r="5"/><circle cx="370" cy="170" r="3"/>
+    <circle cx="120" cy="210" r="3"/><circle cx="450" cy="250" r="4"/><circle cx="60" cy="300" r="3"/>
+  </g>
+  <!-- planet -->
+  <circle cx="256" cy="1060" r="640" fill="#2f7fd6"/>
+  <circle cx="256" cy="1060" r="640" fill="none" stroke="#8fd3ff" stroke-width="10" opacity=".55"/>
+  <path d="M40 470 Q150 425 260 432 Q330 437 360 470 L360 512 L40 512Z" fill="#3c9a4a"/>
+  <!-- rocket, tilted -->
+  <g transform="rotate(28 256 250)">
+    <path d="M236 330 Q256 450 276 330Z" fill="url(#flame)"/>
+    <path d="M222 300 L190 345 L222 330Z" fill="#e2483d"/>
+    <path d="M290 300 L322 345 L290 330Z" fill="#e2483d"/>
+    <path d="M256 92 C292 130 296 210 290 330 L222 330 C216 210 220 130 256 92Z" fill="#f4f6fb"/>
+    <path d="M256 92 C272 108 282 128 287 150 L225 150 C230 128 240 108 256 92Z" fill="#e2483d"/>
+    <circle cx="256" cy="205" r="22" fill="#1b2a5a" stroke="#9bb4d6" stroke-width="7"/>
+    <rect x="222" y="316" width="68" height="14" fill="#c9d1e0"/>
+  </g>
+</svg>

@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Rocket Game</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rocket">
+<meta name="theme-color" content="#05070f">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070f; overscroll-behavior: none; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff;
+         -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .btn { position: fixed; display: flex; align-items: center; justify-content: center;
+         background: rgba(255,255,255,.12); border: 1.5px solid rgba(255,255,255,.4); color: #fff;
+         border-radius: 50%; font-size: 26px; touch-action: none; cursor: pointer; box-sizing: border-box;
+         -webkit-tap-highlight-color: transparent; }
+  .btn.on { background: rgba(255,255,255,.38); }
+  .btn.off { opacity: .3; }
+  #left, #right { width: 72px; height: 72px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+  #left  { left: calc(14px + env(safe-area-inset-left)); }
+  #right { left: calc(94px + env(safe-area-inset-left)); }
+  #thrust { width: 92px; height: 92px; right: calc(14px + env(safe-area-inset-right));
+            bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 34px;
+            border-color: rgba(255,170,80,.8); background: rgba(255,140,40,.18); }
+  #thrust.on { background: rgba(255,140,40,.55); }
+  .pill { border-radius: 18px; height: 40px; font-size: 13px; padding: 0 8px; text-align: center; line-height: 1.1; }
+  #stage, #chute { right: calc(114px + env(safe-area-inset-right)); width: 96px; }
+  #stage { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  #chute { bottom: calc(24px + env(safe-area-inset-bottom)); }
+  #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+         display: flex; flex-direction: column; gap: 8px; align-items: stretch; width: 112px; }
+  #top .btn { position: static; border-radius: 18px; height: 36px; font-size: 14px; }
+  #warpRow { display: flex; align-items: center; gap: 4px; }
+  #warpRow .btn { width: 36px; flex: none; font-size: 20px; }
+  #warpLabel { flex: 1; text-align: center; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top">
+  <div id="warpRow">
+    <div class="btn" id="warpDown" aria-label="Slower">&minus;</div>
+    <div id="warpLabel">1&times;</div>
+    <div class="btn" id="warpUp" aria-label="Faster">+</div>
+  </div>
+  <div class="btn" id="cam">Cam: Follow</div>
+  <div class="btn" id="reset">Reset</div>
+</div>
+<div class="btn" id="left" aria-label="Rotate left">&#9664;</div>
+<div class="btn" id="right" aria-label="Rotate right">&#9654;</div>
+<div class="btn pill" id="stage">Drop stage 1</div>
+<div class="btn pill off" id="chute">Parachute</div>
+<div class="btn" id="thrust" aria-label="Thrust">&#9650;</div>
+
+<script>
+// PHYSICS-BEGIN
+// World units are metres, y is up, Earth's centre is the origin.
+const R = 1000;                      // Earth radius
+const ATMO = 250;                    // atmosphere thickness
+const G0 = 9.81;                     // surface gravity
+const MU = G0 * R * R;               // gravitational parameter, so g = MU / r^2
+const SCALE_H = ATMO / 5;            // air density falls by e every SCALE_H metres
+const RHO_TOP = Math.exp(-ATMO / SCALE_H);
+// Drag strength, set by the speed at which drag equals weight at sea level.
+const DRAG_STACK = G0 / (60 * 60);   // rocket stages: terminal velocity 60 m/s
+const DRAG_CAPSULE = G0 / (28 * 28); // blunt capsule: 28 m/s
+const DRAG_CHUTE = G0 / (5 * 5);     // capsule under parachute: 5 m/s
+
+// The Moon keeps its real proportions (27% of Earth's radius, 1/6 of its surface gravity)
+// and circles Earth at 7 Earth radii. Earth itself stays fixed at the origin.
+const MOON_R = 0.273 * R;
+const MU_M = 1.62 * MOON_R * MOON_R;
+const MOON_D = 7 * R;
+const MOON_W = Math.sqrt(MU / (MOON_D * MOON_D * MOON_D)); // angular speed, rad/s
+const MOON_A0 = 0.6;
+const SOI = MOON_D * Math.pow(MU_M / MU, 0.4);             // inside this the Moon's pull dominates
+const PRED_K = 0.05 * Math.sqrt(MU / (R * R * R));
+
+// Mission rules
+const SAFE_LANDING = 6;     // m/s: touching anything faster than this destroys the craft
+const CHUTE_MAX_SPEED = 90; // m/s: the parachute rips off above this
+const DOCK_DIST = 60;       // m
+const DOCK_SPEED = 5;       // m/s relative
+const HEAT_Q0 = 35000;      // heating (density * v^3) below this does no harm
+const HEAT_STACK = 1 / 60000;    // how fast bare stages heat up
+const HEAT_CAPSULE = 1 / 200000; // the capsule's heat shield takes far more
+const HEAT_COOL = 0.3;      // cooling per second
+
+// Each tank: engine acceleration (m/s^2) and total speed change it can deliver (m/s).
+const TANKS = [
+  { name: 'Stage 1', thrust: 16, dv: 80 },
+  { name: 'Stage 2', thrust: 14, dv: 75 },
+  { name: 'Stage 3', thrust: 10, dv: 75 },
+  { name: 'Service module', thrust: 6, dv: 34 },
+  { name: 'Lander descent', thrust: 5, dv: 34 },
+  { name: 'Lander ascent', thrust: 5, dv: 36 },
+];
+// What the player is flying at each step of the mission.
+const CONFIGS = [
+  { len: 52, tank: 0, flame: 8, action: 'Drop stage 1' },
+  { len: 35, tank: 1, flame: 7, action: 'Drop stage 2' },
+  { len: 24, tank: 2, flame: 5, action: 'Drop stage 3' },
+  { len: 23, tank: 3, flame: 3, action: 'Undock lander' },       // command/service module + lander
+  { len: 10, tank: 4, flame: 2.4, action: 'Drop descent stage' }, // whole lander
+  { len: 5.5, tank: 5, flame: 2, action: '' },                    // lander ascent stage
+  { len: 13, tank: 3, flame: 3, action: 'Release capsule' },      // command/service module
+  { len: 5, tank: -1, flame: 0, action: '' },                     // capsule
+];
+
+// Relative air density: 1 at the ground, exponential fall-off, exactly 0 at the top.
+function density(h) {
+  if (h >= ATMO) return 0;
+  if (h < 0) h = 0;
+  return (Math.exp(-h / SCALE_H) - RHO_TOP) / (1 - RHO_TOP);
+}
+
+let MX = 0, MY = 0;
+function moonPos(t) {
+  const a = MOON_A0 + MOON_W * t;
+  MX = MOON_D * Math.cos(a); MY = MOON_D * Math.sin(a);
+}
+
+// Drag strength and half-length of whichever body is being integrated.
+let CK = DRAG_STACK, CH = 26;
+function setBody(k, half) { CK = k; CH = half; }
+
+let AX = 0, AY = 0;
+// Earth gravity + Moon gravity (both inverse square) + drag (density * v^2) + thrust.
+function accel(x, y, vx, vy, tx, ty, t) {
+  const r = Math.hypot(x, y);
+  const g = -MU / (r * r * r);
+  const d = CK * density(r - R - CH) * Math.hypot(vx, vy);
+  moonPos(t);
+  const dx = x - MX, dy = y - MY, dm = Math.hypot(dx, dy);
+  const gm = -MU_M / (dm * dm * dm);
+  AX = g * x + gm * dx - d * vx + tx;
+  AY = g * y + gm * dy - d * vy + ty;
+}
+
+function rk4(s, dt, tx, ty, t) {
+  const x = s.x, y = s.y, vx = s.vx, vy = s.vy, h = dt / 2;
+  accel(x, y, vx, vy, tx, ty, t);
+  const a1x = AX, a1y = AY;
+  const v2x = vx + a1x * h, v2y = vy + a1y * h;
+  accel(x + vx * h, y + vy * h, v2x, v2y, tx, ty, t + h);
+  const a2x = AX, a2y = AY;
+  const v3x = vx + a2x * h, v3y = vy + a2y * h;
+  accel(x + v2x * h, y + v2y * h, v3x, v3y, tx, ty, t + h);
+  const a3x = AX, a3y = AY;
+  const v4x = vx + a3x * dt, v4y = vy + a3y * dt;
+  accel(x + v3x * dt, y + v3y * dt, v4x, v4y, tx, ty, t + dt);
+  s.x = x + dt / 6 * (vx + 2 * v2x + 2 * v3x + v4x);
+  s.y = y + dt / 6 * (vy + 2 * v2y + 2 * v3y + v4y);
+  s.vx = vx + dt / 6 * (a1x + 2 * a2x + 2 * a3x + AX);
+  s.vy = vy + dt / 6 * (a1y + 2 * a2y + 2 * a3y + AY);
+}
+
+// Coast a body forward with the engine off. Around Earth the path is stored as seen
+// from Earth (pts). Once inside the Moon's sphere of influence it is stored as seen from
+// the Moon (mpts), which is the view in which a lunar orbit looks like an orbit.
+function predict(s0, t0) {
+  const s = { x: s0.x, y: s0.y, vx: s0.vx, vy: s0.vy };
+  const gE = R + CH, gM = MOON_R + CH;
+  let t = t0;
+  moonPos(t);
+  let inMoon = Math.hypot(s.x - MX, s.y - MY) < SOI;
+  const r0 = Math.hypot(s.x, s.y);
+  const res = { pts: [], mpts: [], ghost: null, ap: null, pe: null, impact: null,
+                mAp: null, mPe: null, mImpact: null, mClosed: false, escape: false, minR: r0, maxR: r0 };
+  if (inMoon) res.mpts.push(s.x - MX, s.y - MY); else res.pts.push(s.x, s.y);
+  let swept = 0, rising = null;
+  let prevAng = inMoon ? Math.atan2(s.y - MY, s.x - MX) : Math.atan2(s.y, s.x);
+  for (let i = 0; i < 8000; i++) {
+    const px = s.x, py = s.y, pmx = MX, pmy = MY;
+    const r = Math.hypot(px, py), dm = Math.hypot(px - pmx, py - pmy);
+    const dt = PRED_K * Math.min(Math.sqrt(r * r * r / MU), Math.sqrt(dm * dm * dm / MU_M));
+    rk4(s, dt, 0, 0, t);
+    t += dt;
+    moonPos(t);
+    const r2 = Math.hypot(s.x, s.y), rx = s.x - MX, ry = s.y - MY, dm2 = Math.hypot(rx, ry);
+    if (r2 < res.minR) res.minR = r2;
+    if (r2 > res.maxR) res.maxR = r2;
+    let ang;
+    if (!inMoon) {
+      if (r2 <= gE) {
+        res.impact = { x: s.x / r2 * gE, y: s.y / r2 * gE };
+        res.pts.push(res.impact.x, res.impact.y);
+        res.minR = gE;
+        break;
+      }
+      if (dm2 < SOI) {
+        // Moon encounter: remember where the Moon will be and switch to the Moon's view.
+        inMoon = true;
+        res.ghost = { x: MX, y: MY };
+        res.pts.push(s.x, s.y);
+        res.mpts.push(rx, ry);
+        swept = 0; rising = null; prevAng = Math.atan2(ry, rx);
+        continue;
+      }
+      const nowRising = r2 > r;
+      if (rising !== null && nowRising !== rising) {
+        if (rising && !res.ap) res.ap = { x: px, y: py, r: r };
+        if (!rising && !res.pe) res.pe = { x: px, y: py, r: r };
+      }
+      rising = nowRising;
+      res.pts.push(s.x, s.y);
+      if (r2 > 15 * R) { res.escape = true; break; }
+      ang = Math.atan2(s.y, s.x);
+    } else {
+      if (dm2 <= gM) {
+        res.mImpact = { x: rx / dm2 * gM, y: ry / dm2 * gM };
+        res.mpts.push(res.mImpact.x, res.mImpact.y);
+        break;
+      }
+      if (dm2 > SOI * 1.1) break;
+      const nowRising = dm2 > dm;
+      if (rising !== null && nowRising !== rising) {
+        if (rising && !res.mAp) res.mAp = { x: px - pmx, y: py - pmy, r: dm };
+        if (!rising && !res.mPe) res.mPe = { x: px - pmx, y: py - pmy, r: dm };
+      }
+      rising = nowRising;
+      res.mpts.push(rx, ry);
+      ang = Math.atan2(ry, rx);
+    }
+    let da = ang - prevAng;
+    if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+    swept += da; prevAng = ang;
+    if (Math.abs(swept) >= 2 * Math.PI) { if (inMoon) res.mClosed = true; break; }
+  }
+  return res;
+}
+// PHYSICS-END
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- state ----------
+const ship = {};
+let fuel = [], csm = null, debris = [];
+let moonLanded = false, dockArmed = false, done = false;
+const input = { left: false, right: false, thrust: false };
+const WARPS = [1, 2, 5, 10, 25, 50, 100];
+let simT = 0, frameNo = 0, warpIdx = 0;
+let pred = null, csmPred = null, heat = 0, dragAcc = 0, burning = false, hasThrusted = false;
+let flashText = '', flashUntil = 0;
+const particles = [];
+const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0 };
+
+const shipHalf = () => CONFIGS[ship.cfg].len / 2;
+const shipK = () => ship.cfg === 7 ? (ship.chute === 1 ? DRAG_CHUTE : DRAG_CAPSULE) : DRAG_STACK;
+
+function reset() {
+  Object.assign(ship, { x: 0, y: R + CONFIGS[0].len / 2, vx: 0, vy: 0, ang: Math.PI / 2, landed: 'earth',
+                        cfg: 0, chute: 0, heatH: 0, dead: null });
+  fuel = TANKS.map(() => 1);
+  csm = null; debris = []; particles.length = 0;
+  moonLanded = false; dockArmed = false; done = false;
+  simT = 0; pred = null; csmPred = null; flashText = '';
+  cam.zoom = 1; setCamFree(false); setWarp(0);
+}
+function setWarp(i) {
+  warpIdx = Math.max(0, Math.min(WARPS.length - 1, i));
+  document.getElementById('warpLabel').innerHTML = WARPS[warpIdx] + '&times;';
+}
+function setCamFree(free) {
+  cam.free = free;
+  if (free) { cam.fx = ship.x; cam.fy = ship.y; }
+  document.getElementById('cam').textContent = free ? 'Cam: Free' : 'Cam: Follow';
+}
+function flash(text) { flashText = text; flashUntil = performance.now() + 3500; }
+
+function die(reason, boom) {
+  if (ship.dead) return;
+  ship.dead = reason; setWarp(0);
+  if (boom) {
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * 2 * Math.PI, sp = 5 + 45 * Math.random(), life = 0.6 + 1.2 * Math.random();
+      particles.push({ x: ship.x, y: ship.y, vx: ship.vx * 0.3 + Math.cos(a) * sp, vy: ship.vy * 0.3 + Math.sin(a) * sp,
+                       life, max: life, size: 3 + 7 * Math.random() });
+    }
+  }
+}
+
+function addDebris(kind, len, cx, cy, landedOn) {
+  const ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
+  const d = { kind, half: len / 2, x: cx, y: cy, vx: ship.vx - ax * 1.5, vy: ship.vy - ay * 1.5, ang: ship.ang, fixed: null };
+  if (landedOn) fixDebris(d, landedOn);
+  debris.push(d);
+  if (debris.length > 8) debris.shift();
+}
+function fixDebris(d, body) {
+  d.fixed = body === 'moon' ? { body, rx: d.x - MX, ry: d.y - MY } : { body, rx: d.x, ry: d.y };
+}
+
+// The stage button: drop the spent part, or undock the lander, depending on where we are.
+function doStage() {
+  if (ship.dead || done) return;
+  const c = ship.cfg, len = CONFIGS[c].len, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
+  if (ship.landed && c !== 4 && CONFIGS[c].action) { flash('Lift off first.'); return; }
+  const drop = (kind, partLen, next) => {
+    // The dropped part is the bottom partLen of the stack; the rest keeps flying.
+    const off = -len / 2 + partLen / 2;
+    addDebris(kind, partLen, ship.x + ax * off, ship.y + ay * off, c === 4 ? ship.landed : null);
+    ship.x += ax * partLen / 2; ship.y += ay * partLen / 2;
+    ship.cfg = next;
+  };
+  if (c === 0) drop('S1', 17, 1);
+  else if (c === 1) drop('S2', 11, 2);
+  else if (c === 2) drop('S3', 11, 3);
+  else if (c === 3) {
+    // The lander rides nose-to-nose on the command module, so it leaves flipped around.
+    csm = { x: ship.x - ax * 5, y: ship.y - ay * 5, vx: ship.vx - ax * 0.5, vy: ship.vy - ay * 0.5, ang: ship.ang };
+    ship.x += ax * 6.5; ship.y += ay * 6.5; ship.vx += ax * 0.5; ship.vy += ay * 0.5;
+    ship.ang += Math.PI; ship.cfg = 4; dockArmed = false; csmPred = null;
+    flash('Lander undocked. The command module waits in orbit.');
+  }
+  else if (c === 4) drop('LMD', 4.5, 5);
+  else if (c === 6) drop('SM', 8, 7);
+  else return;
+  if (ship.landed && c !== 4) ship.landed = null;
+  pred = null;
+}
+
+function doChute() {
+  if (ship.dead || done || ship.cfg !== 7 || ship.chute !== 0) return;
+  if (density(Math.hypot(ship.x, ship.y) - R - shipHalf()) <= 0) { flash('No air here for a parachute.'); return; }
+  ship.chute = 1;
+}
+
+// ---------- input ----------
+function hold(id, key) {
+  const el = document.getElementById(id);
+  const down = e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} input[key] = true; el.classList.add('on'); };
+  const up = () => { input[key] = false; el.classList.remove('on'); };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+}
+hold('left', 'left'); hold('right', 'right'); hold('thrust', 'thrust');
+function tap(id, fn) { document.getElementById(id).addEventListener('pointerdown', e => { e.preventDefault(); fn(); }); }
+tap('warpUp', () => setWarp(warpIdx + 1));
+tap('warpDown', () => setWarp(warpIdx - 1));
+tap('cam', () => setCamFree(!cam.free));
+tap('reset', reset);
+tap('stage', doStage);
+tap('chute', doChute);
+const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right',
+               ArrowUp: 'thrust', w: 'thrust', W: 'thrust', ' ': 'thrust' };
+window.addEventListener('keydown', e => {
+  if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); return; }
+  if (e.key === '.') setWarp(warpIdx + 1);          // no wrap-around at either end
+  else if (e.key === ',') setWarp(warpIdx - 1);
+  else if (e.repeat) return;
+  else if (e.key === 'Enter' || e.key === 'x' || e.key === 'X') doStage();
+  else if (e.key === 'p' || e.key === 'P') doChute();
+  else if (e.key === 'f' || e.key === 'F') setCamFree(!cam.free);
+  else if (e.key === 'r' || e.key === 'R') reset();
+});
+window.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
+window.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
+
+// Zoom with the scroll wheel or a two-finger pinch. In free camera mode, drag to pan.
+function zoomBy(f) { cam.zoom = Math.max(0.012, Math.min(14, cam.zoom * f)); }
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomBy(Math.exp(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.0015));
+}, { passive: false });
+const touches = new Map();
+let pinchDist = 0;
+canvas.addEventListener('pointerdown', e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinchDist = 0;
+});
+canvas.addEventListener('pointermove', e => {
+  const p = touches.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (touches.size === 1) {
+    if (cam.free) { cam.fx -= dx / cam.s; cam.fy += dy / cam.s; }
+  } else if (touches.size === 2) {
+    const [a, b] = [...touches.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0 && d > 0) zoomBy(d / pinchDist);
+    pinchDist = d;
+  }
+});
+const endTouch = e => { touches.delete(e.pointerId); pinchDist = 0; };
+canvas.addEventListener('pointerup', endTouch);
+canvas.addEventListener('pointercancel', endTouch);
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---------- scenery ----------
+let seed = 12345;
+function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+const stars = [];
+for (let i = 0; i < 160; i++) stars.push({ u: rnd(), v: rnd(), b: 0.3 + 0.7 * rnd(), z: rnd() < 0.15 ? 1.6 : 1 });
+const blobs = [{ a: Math.PI / 2, d: 0.95, r: 260 }];
+for (let i = 0; i < 9; i++) blobs.push({ a: rnd() * 2 * Math.PI, d: 0.45 + 0.55 * rnd(), r: 120 + 240 * rnd() });
+const features = [];
+for (let i = 0; i < 70; i++) {
+  const a = rnd() * 2 * Math.PI;
+  if (Math.abs(a - Math.PI / 2) < 0.09) continue; // keep the launch pad clear
+  features.push({ a, kind: rnd() < 0.7 ? 0 : 1, size: 10 + 14 * rnd() });
+}
+const craters = [];
+for (let i = 0; i < 14; i++) craters.push({ a: rnd() * 2 * Math.PI, d: 0.9 * Math.sqrt(rnd()), r: 14 + 40 * rnd() });
+
+// ---------- simulation ----------
+// If a body has reached the ground of Earth or the Moon, stop it there (with friction)
+// and report what it hit and how fast.
+const HIT = { body: '', speed: 0 };
+function settle(o, cx, cy, cvx, cvy, groundR, h, body) {
+  const dx = o.x - cx, dy = o.y - cy, d = Math.hypot(dx, dy);
+  if (d > groundR) return null;
+  const nx = dx / d, ny = dy / d;
+  o.x = cx + nx * groundR; o.y = cy + ny * groundR;
+  const rvx = o.vx - cvx, rvy = o.vy - cvy;
+  HIT.body = body; HIT.speed = Math.hypot(rvx, rvy);
+  let vr = rvx * nx + rvy * ny;
+  let vtx = rvx - vr * nx, vty = rvy - vr * ny;
+  if (vr < 0) vr = 0;
+  const f = Math.exp(-6 * h);
+  vtx *= f; vty *= f;
+  if (Math.hypot(vtx, vty) < 0.05) { vtx = 0; vty = 0; }
+  o.vx = cvx + vr * nx + vtx; o.vy = cvy + vr * ny + vty;
+  return HIT;
+}
+function ground(o, half, h) {
+  return settle(o, 0, 0, 0, 0, R + half, h, 'earth') ||
+         settle(o, MX, MY, -MOON_W * MY, MOON_W * MX, MOON_R + half, h, 'moon');
+}
+
+function update(dt) {
+  const turn = ship.dead ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  ship.ang += turn * 2.6 * dt;
+  let half = shipHalf();
+  const tank = CONFIGS[ship.cfg].tank;
+  burning = !ship.dead && !done && input.thrust && tank >= 0 && fuel[tank] > 0;
+  if (burning) { hasThrusted = true; if (warpIdx) setWarp(0); }
+
+  // Flying through air is over in a blink at high warp, so cap it at 10x there.
+  if (warpIdx > 3 && !ship.landed && !ship.dead && Math.hypot(ship.x, ship.y) - R - half < ATMO) setWarp(3);
+
+  const total = dt * WARPS[warpIdx];
+  const n = Math.max(1, Math.ceil(total * 120));
+  const h = total / n;
+  for (let i = 0; i < n; i++) {
+    if (!ship.dead) {
+      let tx = 0, ty = 0;
+      if (burning) {
+        const T = TANKS[tank];
+        tx = T.thrust * Math.cos(ship.ang); ty = T.thrust * Math.sin(ship.ang);
+        fuel[tank] -= T.thrust * h / T.dv;
+        if (fuel[tank] <= 0) { fuel[tank] = 0; burning = false; }
+      }
+      setBody(shipK(), half);
+      rk4(ship, h, tx, ty, simT);
+    }
+    if (csm) { setBody(DRAG_STACK, 6.5); rk4(csm, h, 0, 0, simT); }
+    for (const d of debris) if (!d.fixed) { setBody(DRAG_STACK, d.half); rk4(d, h, 0, 0, simT); }
+    simT += h;
+    moonPos(simT);
+
+    if (!ship.dead) {
+      const hit = ground(ship, half, h);
+      if (!hit) ship.landed = null;
+      else if (!ship.landed && hit.speed > SAFE_LANDING) {
+        die('Hit the ' + (hit.body === 'moon' ? 'Moon' : 'ground') + ' at ' + hit.speed.toFixed(0) + ' m/s', true);
+      } else ship.landed = hit.body;
+    }
+    if (csm && ground(csm, 6.5, h)) { csm = null; csmPred = null; die('The command module crashed', false); }
+    for (let j = debris.length - 1; j >= 0; j--) {
+      const d = debris[j];
+      if (d.fixed) continue;
+      const hit = ground(d, d.half, h);
+      if (hit) { if (hit.speed > SAFE_LANDING) debris.splice(j, 1); else fixDebris(d, hit.body); }
+    }
+  }
+  for (const d of debris) if (d.fixed && d.fixed.body === 'moon') { d.x = MX + d.fixed.rx; d.y = MY + d.fixed.ry; }
+
+  const r = Math.hypot(ship.x, ship.y), v = Math.hypot(ship.vx, ship.vy);
+  const rho = density(r - R - half);
+  if (!ship.dead) {
+    if (ship.landed && !burning && !turn) {
+      // Stand back up on the ground.
+      let diff = (ship.landed === 'moon' ? Math.atan2(ship.y - MY, ship.x - MX) : Math.atan2(ship.y, ship.x)) - ship.ang;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      ship.ang += diff * Math.min(1, 5 * dt);
+    }
+
+    // Heating goes with density * v^3. It builds up, and too much destroys the craft.
+    const q = rho * v * v * v;
+    heat = Math.max(0, Math.min(1, (q - HEAT_Q0) / 165000));
+    dragAcc = shipK() * rho * v * v;
+    ship.heatH += (Math.max(0, q - HEAT_Q0) * (ship.cfg === 7 ? HEAT_CAPSULE : HEAT_STACK) - HEAT_COOL * ship.heatH) * total;
+    if (ship.heatH < 0) ship.heatH = 0;
+    if (ship.heatH >= 1) die('Burned up in the atmosphere', true);
+
+    if (ship.chute === 1 && v > CHUTE_MAX_SPEED) { ship.chute = 2; flash('Too fast: the parachute ripped off.'); }
+
+    // Rendezvous: the lander only has to get close to the command module, slowly.
+    if (csm && !ship.dead) {
+      const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
+      if (!dockArmed) { if (d > 150) dockArmed = true; }
+      else if (d < DOCK_DIST && rv < DOCK_SPEED) {
+        addDebris('LMA', 5.5, ship.x, ship.y, null); // the lander is cast off
+        Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: 6, landed: null });
+        csm = null; csmPred = null; pred = null;
+        flash('Docked. Time to go home.');
+      }
+      else if (d < 15 && rv >= DOCK_SPEED) die('Hit the command module at ' + rv.toFixed(0) + ' m/s', true);
+    }
+    if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); }
+    if (ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
+  } else {
+    heat = 0; dragAcc = 0;
+  }
+
+  // Sparks shed from the plasma are left behind in the (still) air.
+  if (heat > 0) {
+    const spawn = heat * 90 * dt;
+    let count = Math.floor(spawn) + (Math.random() < spawn % 1 ? 1 : 0);
+    while (count-- > 0 && particles.length < 400) {
+      const life = 0.5 + 0.9 * Math.random(), sp = 2 * shipHalf() * 0.8;
+      particles.push({ x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
+                       vx: ship.vx * 0.35 + (Math.random() - 0.5) * 30, vy: ship.vy * 0.35 + (Math.random() - 0.5) * 30,
+                       life, max: life, size: 2 + 3 * Math.random() });
+    }
+  }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+
+  half = shipHalf();
+  frameNo++;
+  if (ship.dead || ship.landed) pred = null;
+  else if (!pred || frameNo % 2 === 0) { setBody(shipK(), half); pred = predict(ship, simT); }
+  if (csm && (!csmPred || frameNo % 10 === 0)) { setBody(DRAG_STACK, 6.5); csmPred = predict(csm, simT); }
+
+  // Camera: locked on the craft, or wherever the player dragged it. Zoom is manual.
+  if (cam.free) { cam.x = cam.fx; cam.y = cam.fy; } else { cam.x = ship.x; cam.y = ship.y; }
+  cam.s = Math.min(W, H) / 2 / 300 * cam.zoom;
+}
+
+// ---------- drawing ----------
+const SX = x => W / 2 + (x - cam.x) * cam.s;
+const SY = y => H / 2 - (y - cam.y) * cam.s;
+
+// Vehicle parts. Each is drawn nose-up with its bottom edge at y, in metres.
+function poly(pts, color) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.closePath(); ctx.fill();
+}
+function box(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+function partS1(y) {              // first stage: 17 long, 9 wide
+  poly([-4.5, y - 5, -7.5, y, -4.5, y], '#6b7280'); poly([4.5, y - 5, 7.5, y, 4.5, y], '#6b7280');
+  box(-4.5, y - 17, 9, 17, '#f2f2f2');
+  box(-4.5, y - 17, 9, 1.5, '#1c1c1c');
+  box(-4.5, y - 9, 2.25, 5, '#1c1c1c'); box(0, y - 9, 2.25, 5, '#1c1c1c');
+  box(-3.6, y - 0.8, 2, 1.4, '#3b3f48'); box(-1, y - 0.8, 2, 1.4, '#3b3f48'); box(1.6, y - 0.8, 2, 1.4, '#3b3f48');
+}
+function partS2(y) {              // second stage: 11 long, 9 wide
+  box(-4.5, y - 11, 9, 11, '#f2f2f2');
+  box(-4.5, y - 1.5, 9, 1.5, '#1c1c1c');
+  box(-4.5, y - 11, 9, 0.8, '#1c1c1c');
+}
+function partS3(y) {              // third stage plus the adapter that hides the lander: 11 long
+  poly([-4.5, y, 4.5, y, 3.5, y - 2.5, -3.5, y - 2.5], '#1c1c1c');
+  box(-3.5, y - 8, 7, 5.5, '#f2f2f2');
+  poly([-3.5, y - 8, 3.5, y - 8, 3.25, y - 11, -3.25, y - 11], '#e3e5ea');
+}
+function partSM(y, bell) {        // service module: 8 long, 6.5 wide
+  if (bell) poly([-1, y - 0.3, 1, y - 0.3, 1.9, y + 2, -1.9, y + 2], '#3b3f48');
+  box(-3.25, y - 8, 6.5, 8, '#c9ccd3');
+  box(-3.25, y - 8, 6.5, 1, '#9aa0ab');
+  box(-0.4, y - 6.5, 0.8, 5.5, '#9aa0ab');
+}
+function partCM(y) {              // command module (the capsule): 5 tall
+  poly([-3.25, y, 3.25, y, 1, y - 5, -1, y - 5], '#e6e9ee');
+  box(-3.25, y - 0.7, 6.5, 0.7, '#5a4634');
+  box(-0.7, y - 3.2, 1.4, 1, '#2d3a55');
+}
+function partLMD(y) {             // lander descent stage with legs: 4.5 tall
+  ctx.strokeStyle = '#8c8f98'; ctx.lineWidth = 0.5;
+  ctx.beginPath(); ctx.moveTo(-4, y - 3.2); ctx.lineTo(-5.5, y - 0.2); ctx.moveTo(4, y - 3.2); ctx.lineTo(5.5, y - 0.2); ctx.stroke();
+  box(-6.3, y - 0.35, 1.6, 0.35, '#8c8f98'); box(4.7, y - 0.35, 1.6, 0.35, '#8c8f98');
+  poly([-0.9, y - 1.3, 0.9, y - 1.3, 1.5, y - 0.1, -1.5, y - 0.1], '#3b3f48');
+  box(-4, y - 4.5, 8, 3.2, '#c9a13c');
+  box(-4, y - 4.5, 8, 0.6, '#a07f2a');
+}
+function partLMA(y) {             // lander ascent stage: 5.5 tall
+  poly([-3, y, 3, y, 3.4, y - 3, 1.8, y - 5.5, -1.8, y - 5.5, -3.4, y - 3], '#b4bac6');
+  poly([-1.6, y - 2.2, 1.6, y - 2.2, 0.9, y - 3.8, -0.9, y - 3.8], '#2d3a55');
+}
+const DEBRIS_PARTS = { S1: partS1, S2: partS2, S3: partS3, SM: y => partSM(y, true), LMD: partLMD, LMA: partLMA };
+
+function drawFlame(y, w) {
+  const len = w * (3.2 + 2 * Math.random());
+  poly([-w / 2, y, 0, y + len, w / 2, y], '#ff8a1e');
+  poly([-w / 4, y, 0, y + len * 0.55, w / 4, y], '#ffe27a');
+}
+
+function drawVehicle(cfg, flame) {
+  const c = CONFIGS[cfg], half = c.len / 2;
+  let y = half;
+  if (flame) drawFlame(half + (cfg === 3 || cfg === 6 ? 2 : 0), c.flame);
+  if (cfg <= 2) {
+    if (cfg === 0) { partS1(y); y -= 17; }
+    if (cfg <= 1) { partS2(y); y -= 11; }
+    partS3(y); y -= 11;
+    partSM(y, false); y -= 8;
+    partCM(y); y -= 5;
+    if (cfg <= 1) { box(-0.3, y - 3.5, 0.6, 3.5, '#8c8f98'); box(-0.7, y - 4.3, 1.4, 1, '#d8392f'); }
+  } else if (cfg === 3) {
+    partSM(y, true); y -= 8;
+    partCM(y); y -= 5;
+    ctx.save(); ctx.translate(0, y - 5); ctx.scale(1, -1);   // the lander, docked upside down
+    partLMD(5); partLMA(0.5);
+    ctx.restore();
+  } else if (cfg === 4) { partLMD(y); partLMA(y - 4.5); }
+  else if (cfg === 5) partLMA(y);
+  else if (cfg === 6) { partSM(y, true); partCM(y - 8); }
+  else partCM(y);
+}
+
+function at(x, y, ang, scale, fn) {
+  ctx.save(); ctx.translate(SX(x), SY(y)); ctx.rotate(Math.PI / 2 - ang); ctx.scale(scale, scale);
+  fn(); ctx.restore();
+}
+
+function label(text, x, y, color) {
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(5,7,15,.8)'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+function marker(x, y, text, color, dy) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fill();
+  label(text, x + 8, y + dy, color);
+}
+function cross(x, y) {
+  ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke();
+}
+function strokePath(p, ox, oy, color) {
+  if (p.length <= 2) return;
+  ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.moveTo(SX(ox + p[0]), SY(oy + p[1]));
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(SX(ox + p[i]), SY(oy + p[i + 1]));
+  ctx.stroke();
+}
+
+function draw() {
+  const s = cam.s, ex = SX(0), ey = SY(0);
+  ctx.fillStyle = '#05070f';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const st of stars) {
+    const x = (((st.u * W - cam.x * 0.02) % W) + W) % W;
+    const y = (((st.v * H + cam.y * 0.02) % H) + H) % H;
+    ctx.fillStyle = 'rgba(255,255,255,' + st.b + ')';
+    ctx.fillRect(x, y, st.z, st.z);
+  }
+
+  // Atmosphere: opacity follows the same density curve the physics uses.
+  const grad = ctx.createRadialGradient(ex, ey, R * s, ex, ey, (R + ATMO) * s);
+  for (let i = 0; i <= 10; i++) grad.addColorStop(i / 10, 'rgba(110,180,255,' + (0.14 + 0.71 * density(i / 10 * ATMO)).toFixed(3) + ')');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(ex, ey, (R + ATMO) * s, 0, 2 * Math.PI); ctx.fill();
+  // The real edge is invisible; a faint haze floor and a bright rim make it easy to see.
+  ctx.strokeStyle = 'rgba(170,220,255,.85)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(ex, ey, (R + ATMO) * s, 0, 2 * Math.PI); ctx.stroke();
+
+  // Surface features (trees and houses) give a sense of speed near the ground.
+  if (s > 0.12) {
+    for (const f of features) {
+      const fx = SX(Math.cos(f.a) * R), fy = SY(Math.sin(f.a) * R);
+      if (fx < -60 || fx > W + 60 || fy < -60 || fy > H + 60) continue;
+      ctx.save(); ctx.translate(fx, fy); ctx.rotate(Math.PI / 2 - f.a); ctx.scale(s, s);
+      if (f.kind === 0) {
+        box(-1.5, -f.size * 0.4, 3, f.size * 0.4 + 2, '#5a3d25');
+        poly([-f.size * 0.35, -f.size * 0.3, 0, -f.size, f.size * 0.35, -f.size * 0.3], '#1f6b35');
+      } else {
+        box(-f.size * 0.4, -f.size * 0.5, f.size * 0.8, f.size * 0.5 + 2, '#c9b89a');
+        poly([-f.size * 0.5, -f.size * 0.5, 0, -f.size * 0.85, f.size * 0.5, -f.size * 0.5], '#8c3b2e');
+      }
+      ctx.restore();
+    }
+  }
+
+  // Earth
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ex, ey, R * s, 0, 2 * Math.PI);
+  ctx.fillStyle = '#1f5fa8'; ctx.fill(); ctx.clip();
+  ctx.fillStyle = '#3d8b4a';
+  for (const b of blobs) {
+    ctx.beginPath(); ctx.arc(SX(Math.cos(b.a) * b.d * R), SY(Math.sin(b.a) * b.d * R), b.r * s, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.restore();
+  box(SX(-40), SY(R + 1), 80 * s, Math.max(2, 5 * s), '#8d939e'); // launch pad
+
+  // Moon: its orbit, the region where its pull dominates, and the Moon itself.
+  moonPos(simT);
+  const mx = SX(MX), my = SY(MY);
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(ex, ey, MOON_D * s, 0, 2 * Math.PI); ctx.stroke();
+  ctx.strokeStyle = 'rgba(200,205,225,.35)'; ctx.setLineDash([2, 6]);
+  ctx.beginPath(); ctx.arc(mx, my, SOI * s, 0, 2 * Math.PI); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(mx, my, Math.max(MOON_R * s, 2.5), 0, 2 * Math.PI);
+  ctx.fillStyle = '#b9bcc4'; ctx.fill(); ctx.clip();
+  ctx.fillStyle = '#989ba5';
+  for (const c of craters) {
+    ctx.beginPath();
+    ctx.arc(mx + Math.cos(c.a) * c.d * MOON_R * s, my - Math.sin(c.a) * c.d * MOON_R * s, c.r * s, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Dropped stages
+  for (const d of debris) {
+    if (d.half * 2 * s < 3) { box(SX(d.x) - 1, SY(d.y) - 1, 2, 2, '#aab'); continue; }
+    at(d.x, d.y, d.ang, s, () => DEBRIS_PARTS[d.kind](d.half));
+  }
+
+  // The waiting command module, its orbit, and a pointer to it when it is off screen.
+  if (csm) {
+    ctx.lineWidth = 1.5; ctx.setLineDash([2, 5]);
+    if (csmPred) { strokePath(csmPred.pts, 0, 0, 'rgba(140,240,170,.7)'); strokePath(csmPred.mpts, MX, MY, 'rgba(140,240,170,.7)'); }
+    ctx.setLineDash([]);
+    const cx = SX(csm.x), cy = SY(csm.y);
+    at(csm.x, csm.y, csm.ang, Math.max(s, 12 / 13), () => drawVehicle(6, false));
+    ctx.strokeStyle = '#8df0a8'; ctx.lineWidth = 1.5;
+    if (cx > 20 && cx < W - 20 && cy > 20 && cy < H - 20) {
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(DOCK_DIST * s, 12), 0, 2 * Math.PI); ctx.stroke();
+    } else {
+      const a = Math.atan2(cy - H / 2, cx - W / 2), rad = Math.min(W, H) / 2 - 40;
+      ctx.save(); ctx.translate(W / 2 + Math.cos(a) * rad, H / 2 + Math.sin(a) * rad); ctx.rotate(a);
+      poly([10, 0, -6, -7, -6, 7], '#8df0a8');
+      ctx.restore();
+    }
+  }
+
+  // Predicted coasting path
+  if (pred) {
+    // The Moon-view part is drawn around the Moon, or around where the Moon will be at arrival.
+    const ox = pred.ghost ? pred.ghost.x : MX, oy = pred.ghost ? pred.ghost.y : MY;
+    ctx.lineWidth = 1.5; ctx.setLineDash([3, 6]);
+    strokePath(pred.pts, 0, 0, 'rgba(255,255,255,.75)');
+    strokePath(pred.mpts, ox, oy, 'rgba(150,215,255,.9)');
+    if (pred.ghost) {
+      ctx.strokeStyle = 'rgba(200,205,225,.7)';
+      ctx.beginPath(); ctx.arc(SX(ox), SY(oy), Math.max(MOON_R * s, 2.5), 0, 2 * Math.PI); ctx.stroke();
+      ctx.setLineDash([]);
+      label('Moon at arrival', SX(ox) + MOON_R * s + 8, SY(oy) - MOON_R * s - 4, '#cfd6e4');
+    }
+    ctx.setLineDash([]);
+    const gE = R + shipHalf(), gM = MOON_R + shipHalf();
+    if (pred.ap) marker(SX(pred.ap.x), SY(pred.ap.y), 'High ' + Math.round(pred.ap.r - gE) + ' m', '#ffd166', -6);
+    if (pred.pe) marker(SX(pred.pe.x), SY(pred.pe.y), 'Low ' + Math.round(pred.pe.r - gE) + ' m', '#7fe0ff', 16);
+    if (pred.mAp) marker(SX(ox + pred.mAp.x), SY(oy + pred.mAp.y), 'High ' + Math.round(pred.mAp.r - gM) + ' m', '#ffd166', -6);
+    if (pred.mPe) marker(SX(ox + pred.mPe.x), SY(oy + pred.mPe.y), 'Low ' + Math.round(pred.mPe.r - gM) + ' m', '#7fe0ff', 16);
+    if (pred.impact) cross(SX(pred.impact.x), SY(pred.impact.y));
+    if (pred.mImpact) cross(SX(ox + pred.mImpact.x), SY(oy + pred.mImpact.y));
+  }
+
+  // The craft is never drawn smaller than 16 px so it stays visible when zoomed out.
+  const len = CONFIGS[ship.cfg].len;
+  const rs = Math.max(s, 16 / len);
+  const fx = rs * Math.max(0.2, len / 50); // air effects scale with the craft
+  const shx = SX(ship.x), shy = SY(ship.y);
+  const speed = Math.hypot(ship.vx, ship.vy);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of particles) {
+    const t = p.life / p.max;
+    ctx.fillStyle = 'rgba(255,' + Math.round(60 + 170 * t) + ',' + Math.round(20 + 60 * t * t) + ',' + (0.55 * t).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), Math.max(1, p.size * t * Math.max(s, 0.5)), 0, 2 * Math.PI); ctx.fill();
+  }
+  // Air effects are drawn in a frame whose +x axis points along the velocity.
+  const dragLevel = Math.min(1, dragAcc / 10);
+  if (!ship.dead && speed > 1 && (dragLevel > 0.02 || heat > 0)) {
+    ctx.save();
+    ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(fx, fx);
+    if (dragLevel > 0.02) {
+      // Drag: air streaks rushing past and a bow wave, both growing with the drag force.
+      const t = performance.now() / 1000;
+      const count = 4 + Math.round(10 * dragLevel), slen = 25 + 70 * dragLevel;
+      ctx.lineCap = 'round'; ctx.lineWidth = 1.6;
+      for (let i = 0; i < count; i++) {
+        const off = ((i * 0.618034) % 1 - 0.5) * 84;
+        const ph = (t * (1.2 + 1.5 * dragLevel) + i * 0.37) % 1;
+        const x0 = 45 - ph * (150 + 100 * dragLevel);
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 * dragLevel * Math.sin(Math.PI * ph)).toFixed(3) + ')';
+        ctx.beginPath(); ctx.moveTo(x0, off); ctx.lineTo(x0 - slen, off); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.6 * dragLevel).toFixed(3) + ')';
+      ctx.lineWidth = 1.5 + 2.5 * dragLevel;
+      ctx.beginPath(); ctx.arc(-6, 0, 42, -1, 1); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    if (heat > 0) {
+      // Reentry: a hot shock layer on the leading side that streams back into a long plasma tail.
+      const w = 30 + 14 * heat, head = 30 + w * 0.5;
+      const T = head + (70 + 300 * heat) * (0.9 + 0.2 * Math.random());
+      const strength = Math.min(1, 0.35 + heat);
+      const layers = [[1, '255,60,20', 0.45], [0.72, '255,140,40', 0.6], [0.42, '255,235,190', 0.85]];
+      ctx.translate(head, 0);
+      for (const [k, rgb, a] of layers) {
+        ctx.save(); ctx.scale(k, k);
+        const g = ctx.createLinearGradient(-T, 0, 0, 0);
+        g.addColorStop(0, 'rgba(' + rgb + ',0)');
+        g.addColorStop(0.6, 'rgba(' + rgb + ',' + (0.5 * a * strength).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(' + rgb + ',' + (a * strength).toFixed(3) + ')');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-T, 0);
+        ctx.quadraticCurveTo(-T * 0.45, -w * 0.5, -w * 2, -w * 0.95);
+        ctx.bezierCurveTo(-w * 0.9, -w * 1.25, 0, -w * 0.8, 0, 0);
+        ctx.bezierCurveTo(0, w * 0.8, -w * 0.9, w * 1.25, -w * 2, w * 0.95);
+        ctx.quadraticCurveTo(-T * 0.45, w * 0.5, -T, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  if (!ship.dead) {
+    if (ship.chute === 1 && !ship.landed && speed > 0.5) {
+      // Parachute trails behind, opposite to the direction of travel.
+      ctx.save(); ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(rs, rs);
+      ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.25;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -8); ctx.moveTo(0, 0); ctx.lineTo(-16, 8); ctx.moveTo(0, 0); ctx.lineTo(-24, 0); ctx.stroke();
+      ctx.fillStyle = '#f08a3c';
+      ctx.beginPath(); ctx.ellipse(-16, 0, 8, 8, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
+      ctx.fillStyle = '#f5f5f5';
+      ctx.beginPath(); ctx.ellipse(-16, 0, 8, 3.5, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
+      ctx.restore();
+    }
+    at(ship.x, ship.y, ship.ang, rs, () => drawVehicle(ship.cfg, burning));
+  }
+  drawHud();
+}
+
+// ---------- HUD ----------
+const stageBtn = document.getElementById('stage'), chuteBtn = document.getElementById('chute');
+let stageShown = null, chuteShown = null;
+function syncButtons() {
+  const action = (ship.dead || done) ? '' : CONFIGS[ship.cfg].action;
+  if (action !== stageShown) {
+    stageShown = action;
+    stageBtn.textContent = action || 'Stage';
+    stageBtn.classList.toggle('off', !action);
+  }
+  const chuteOk = !ship.dead && !done && ship.cfg === 7 && ship.chute === 0;
+  if (chuteOk !== chuteShown) { chuteShown = chuteOk; chuteBtn.classList.toggle('off', !chuteOk); }
+}
+
+function goalText(nearMoon) {
+  const c = ship.cfg, half = shipHalf();
+  if (c <= 3) {
+    if (nearMoon) {
+      if (pred && pred.mClosed) return c < 3 ? 'In lunar orbit: drop stage 3, then undock the lander' : 'In lunar orbit: undock the lander';
+      return 'Burn against your motion to be captured by the Moon';
+    }
+    if (pred && pred.ghost) return 'On course: coast to the Moon';
+    if (!pred || pred.impact || pred.minR - R - half < ATMO) return 'Reach orbit: climb above the air, then burn sideways';
+    return 'In orbit: burn forward to stretch your path out to the Moon';
+  }
+  if (c === 4 || c === 5) {
+    if (!moonLanded) return 'Land on the Moon slower than ' + SAFE_LANDING + ' m/s';
+    if (ship.landed) return c === 4 ? 'Drop the descent stage, then lift off' : 'Lift off and chase the command module';
+    return 'Get within ' + DOCK_DIST + ' m of the command module at under ' + DOCK_SPEED + ' m/s';
+  }
+  if (c === 6) {
+    if (nearMoon) return 'Burn forward to leave the Moon for Earth';
+    if (pred && (pred.impact || pred.minR - R - half < ATMO)) return 'Release the capsule before you reach the air';
+    return 'Lower your path until it dips into the air';
+  }
+  if (ship.chute === 1) return 'Touch down gently';
+  return 'Survive reentry, then open the parachute below ' + CHUTE_MAX_SPEED + ' m/s';
+}
+
+function wrapText(text, x, y, maxW, color) {
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(5,7,15,.8)';
+  let line = '';
+  for (const word of text.split(' ')) {
+    const test = line ? line + ' ' + word : word;
+    if (line && ctx.measureText(test).width > maxW) {
+      ctx.strokeText(line, x, y); ctx.fillStyle = color; ctx.fillText(line, x, y);
+      line = word; y += 17;
+    } else line = test;
+  }
+  ctx.strokeText(line, x, y); ctx.fillStyle = color; ctx.fillText(line, x, y);
+  return y + 17;
+}
+
+function bar(x, y, w, frac, color, dim) {
+  ctx.globalAlpha = dim ? 0.35 : 1;
+  ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(x, y, w, 6);
+  ctx.fillStyle = color; ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), 6);
+  ctx.globalAlpha = 1;
+}
+
+function drawHud() {
+  syncButtons();
+  // Near the Moon, everything is measured from the Moon instead of Earth.
+  moonPos(simT);
+  const half = shipHalf();
+  const nearMoon = Math.hypot(ship.x - MX, ship.y - MY) < SOI;
+  const px = ship.x - (nearMoon ? MX : 0), py = ship.y - (nearMoon ? MY : 0);
+  const ux = ship.vx + (nearMoon ? MOON_W * MY : 0), uy = ship.vy - (nearMoon ? MOON_W * MX : 0);
+  const mu = nearMoon ? MU_M : MU;
+  const r = Math.hypot(px, py), v = Math.hypot(ux, uy);
+  const nx = px / r, ny = py / r;
+  const vr = ux * nx + uy * ny;
+  const vt = Math.abs(ux * -ny + uy * nx);
+  const alt = r - (nearMoon ? MOON_R : R) - half;
+  const rows = [
+    ['Measured from', nearMoon ? 'Moon' : 'Earth'],
+    ['Altitude', Math.round(alt) + ' m'],
+    ['Speed', v.toFixed(1) + ' m/s'],
+    ['Vertical', (vr >= 0 ? '+' : '') + vr.toFixed(1) + ' m/s'],
+    ['Sideways', vt.toFixed(1) + ' m/s'],
+    ['Orbit needs', Math.sqrt(mu / r).toFixed(1) + ' m/s'],
+    ['Drag', dragAcc.toFixed(1) + ' m/s²'],
+  ];
+  if (csm) {
+    rows.push(['Module dist', Math.round(Math.hypot(ship.x - csm.x, ship.y - csm.y)) + ' m']);
+    rows.push(['Module rel', Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy).toFixed(1) + ' m/s']);
+  }
+
+  const x0 = 12, y0 = 12, rowH = 16;
+  ctx.fillStyle = 'rgba(5,7,15,.55)';
+  ctx.fillRect(x0 - 6, y0 - 4, 176, rows.length * rowH + 8);
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textBaseline = 'top';
+  rows.forEach((row, i) => {
+    ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.textAlign = 'left'; ctx.fillText(row[0], x0, y0 + i * rowH);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText(row[1], x0 + 164, y0 + i * rowH);
+  });
+  ctx.textAlign = 'left';
+
+  // Goal and flight status
+  let y = y0 + rows.length * rowH + 12;
+  ctx.font = '600 13px system-ui, sans-serif';
+  if (!ship.dead && !done) {
+    y = wrapText('Goal: ' + goalText(nearMoon), x0, y, Math.min(W - 150, 300), '#fff');
+    let status = '', color = '#cfd6e4';
+    if (ship.landed) status = '';
+    else if (nearMoon) {
+      if (pred && pred.mImpact) { status = 'Path hits the Moon'; color = '#ff8f8f'; }
+      else if (pred && pred.mClosed) { status = 'Orbiting the Moon'; color = '#8df0a8'; }
+      else { status = 'Flying past the Moon'; color = '#ffd166'; }
+    }
+    else if (pred && pred.impact) { status = 'Path hits the ground'; color = '#ff8f8f'; }
+    else if (pred && pred.ghost) { status = 'On course to meet the Moon'; color = '#9ad7ff'; }
+    else if (v * v / 2 - MU / r >= 0) { status = 'Escaping Earth'; color = '#c9a6ff'; }
+    else if (pred && pred.minR - R - half < ATMO) { status = 'Path dips into the air'; color = '#ffd166'; }
+    else if (pred) { status = 'Stable orbit'; color = '#8df0a8'; }
+    if (status) wrapText(status, x0, y, Math.min(W - 150, 300), color);
+  }
+
+  // Fuel for every stage, and the heat gauge
+  const bw = 104, bx = W - 12 - bw;
+  let by = 150;
+  ctx.font = '11px system-ui, sans-serif';
+  const activeTank = CONFIGS[ship.cfg].tank;
+  const tankGone = [ship.cfg > 0, ship.cfg > 1, ship.cfg > 2, ship.cfg === 7, ship.cfg > 4, ship.cfg > 5];
+  TANKS.forEach((T, i) => {
+    const active = i === activeTank && !ship.dead;
+    ctx.globalAlpha = tankGone[i] ? 0.35 : 1;
+    ctx.fillStyle = active ? '#fff' : 'rgba(255,255,255,.7)';
+    ctx.fillText(T.name + (active ? ' ◀' : ''), bx, by);
+    ctx.globalAlpha = 1;
+    bar(bx, by + 13, bw, fuel[i], fuel[i] > 0.25 ? '#8df0a8' : '#ff8f8f', tankGone[i]);
+    by += 24;
+  });
+  ctx.fillStyle = 'rgba(255,255,255,.7)';
+  ctx.fillText('Heat', bx, by);
+  bar(bx, by + 13, bw, ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166', false);
+
+  // Centre messages
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,7,15,.85)';
+  const centre = (text, yy, font, color) => {
+    ctx.font = font; ctx.strokeText(text, W / 2, yy); ctx.fillStyle = color; ctx.fillText(text, W / 2, yy);
+  };
+  if (ship.dead) {
+    centre('Mission failed', H * 0.32, '600 24px system-ui, sans-serif', '#ff8f8f');
+    centre(ship.dead, H * 0.32 + 34, '15px system-ui, sans-serif', '#fff');
+    centre('Press Reset to try again', H * 0.32 + 58, '13px system-ui, sans-serif', 'rgba(255,255,255,.75)');
+  } else if (done) {
+    centre(moonLanded ? 'Mission complete!' : 'Home safe', H * 0.32, '600 24px system-ui, sans-serif', '#8df0a8');
+    centre(moonLanded ? 'To the Moon and back.' : 'But nobody walked on the Moon this time.', H * 0.32 + 34, '15px system-ui, sans-serif', '#fff');
+  } else if (performance.now() < flashUntil) {
+    centre(flashText, H * 0.3, '600 15px system-ui, sans-serif', '#fff');
+  } else if (!hasThrusted) {
+    centre('Hold ▲ to fire the engine.', H * 0.3, '14px system-ui, sans-serif', '#fff');
+    centre('Drop each stage when its fuel runs out.', H * 0.3 + 20, '14px system-ui, sans-serif', '#fff');
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+reset();
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
