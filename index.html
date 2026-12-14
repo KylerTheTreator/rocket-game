@@ -52,6 +52,7 @@
     <div class="btn" id="warpUp" aria-label="Faster">+</div>
   </div>
   <div class="btn" id="cam">Cam: Follow</div>
+  <div class="btn" id="focus">Focus: Earth</div>
   <div class="btn" id="reset">Reset</div>
 </div>
 <div class="btn" id="left" aria-label="Rotate left">&#9664;</div>
@@ -85,7 +86,7 @@ const SOI = MOON_D * Math.pow(MU_M / MU, 0.4);             // inside this the Mo
 const PRED_K = 0.05 * Math.sqrt(MU / (R * R * R));
 
 // Mission rules
-const SAFE_LANDING = 6;     // m/s: touching anything faster than this destroys the craft
+const SAFE_LANDING = 8;     // m/s: touching anything faster than this destroys the craft
 const CHUTE_MAX_SPEED = 90; // m/s: the parachute rips off above this
 const DOCK_DIST = 60;       // m
 const DOCK_SPEED = 5;       // m/s relative
@@ -163,9 +164,9 @@ function rk4(s, dt, tx, ty, t) {
   s.vy = vy + dt / 6 * (a1y + 2 * a2y + 2 * a3y + AY);
 }
 
-// Coast a body forward with the engine off. Around Earth the path is stored as seen
-// from Earth (pts). Once inside the Moon's sphere of influence it is stored as seen from
-// the Moon (mpts), which is the view in which a lunar orbit looks like an orbit.
+// Coast a body forward with the engine off. The whole path is stored twice: as seen from
+// Earth (abs) and as seen from the Moon (rel), the view in which a lunar orbit looks like
+// an orbit. The focus setting picks which one is drawn.
 function predict(s0, t0) {
   const s = { x: s0.x, y: s0.y, vx: s0.vx, vy: s0.vy };
   const gE = R + CH, gM = MOON_R + CH;
@@ -173,10 +174,9 @@ function predict(s0, t0) {
   moonPos(t);
   let inMoon = Math.hypot(s.x - MX, s.y - MY) < SOI;
   const r0 = Math.hypot(s.x, s.y);
-  const res = { pts: [], mpts: [], ghost: null, ap: null, pe: null, impact: null,
-                mAp: null, mPe: null, mImpact: null, mClosed: false, escape: false, minR: r0, maxR: r0 };
-  if (inMoon) res.mpts.push(s.x - MX, s.y - MY); else res.pts.push(s.x, s.y);
-  let swept = 0, rising = null;
+  const res = { abs: [s.x, s.y], rel: [s.x - MX, s.y - MY], ghost: null, ap: null, pe: null, impact: null,
+                mAp: null, mPe: null, mNear: null, mImpact: null, mClosed: false, escape: false, minR: r0, maxR: r0 };
+  let swept = 0, rising = null, mRising = null;
   let prevAng = inMoon ? Math.atan2(s.y - MY, s.x - MX) : Math.atan2(s.y, s.x);
   for (let i = 0; i < 8000; i++) {
     const px = s.x, py = s.y, pmx = MX, pmy = MY;
@@ -188,11 +188,17 @@ function predict(s0, t0) {
     const r2 = Math.hypot(s.x, s.y), rx = s.x - MX, ry = s.y - MY, dm2 = Math.hypot(rx, ry);
     if (r2 < res.minR) res.minR = r2;
     if (r2 > res.maxR) res.maxR = r2;
+    // First closest pass of the Moon anywhere along the path.
+    const mNow = dm2 > dm;
+    if (mRising === false && mNow && !res.mNear) res.mNear = { x: px - pmx, y: py - pmy, r: dm };
+    mRising = mNow;
     let ang;
     if (!inMoon) {
       if (r2 <= gE) {
         res.impact = { x: s.x / r2 * gE, y: s.y / r2 * gE };
-        res.pts.push(res.impact.x, res.impact.y);
+        res.impact.rx = res.impact.x - MX; res.impact.ry = res.impact.y - MY;
+        res.abs.push(res.impact.x, res.impact.y);
+        res.rel.push(res.impact.rx, res.impact.ry);
         res.minR = gE;
         break;
       }
@@ -200,8 +206,8 @@ function predict(s0, t0) {
         // Moon encounter: remember where the Moon will be and switch to the Moon's view.
         inMoon = true;
         res.ghost = { x: MX, y: MY };
-        res.pts.push(s.x, s.y);
-        res.mpts.push(rx, ry);
+        res.abs.push(s.x, s.y);
+        res.rel.push(rx, ry);
         swept = 0; rising = null; prevAng = Math.atan2(ry, rx);
         continue;
       }
@@ -211,13 +217,16 @@ function predict(s0, t0) {
         if (!rising && !res.pe) res.pe = { x: px, y: py, r: r };
       }
       rising = nowRising;
-      res.pts.push(s.x, s.y);
+      res.abs.push(s.x, s.y);
+      res.rel.push(rx, ry);
       if (r2 > 15 * R) { res.escape = true; break; }
       ang = Math.atan2(s.y, s.x);
     } else {
       if (dm2 <= gM) {
         res.mImpact = { x: rx / dm2 * gM, y: ry / dm2 * gM };
-        res.mpts.push(res.mImpact.x, res.mImpact.y);
+        res.mImpact.ax = MX + res.mImpact.x; res.mImpact.ay = MY + res.mImpact.y;
+        res.abs.push(res.mImpact.ax, res.mImpact.ay);
+        res.rel.push(res.mImpact.x, res.mImpact.y);
         break;
       }
       if (dm2 > SOI * 1.1) break;
@@ -227,7 +236,8 @@ function predict(s0, t0) {
         if (!rising && !res.mPe) res.mPe = { x: px - pmx, y: py - pmy, r: dm };
       }
       rising = nowRising;
-      res.mpts.push(rx, ry);
+      res.abs.push(s.x, s.y);
+      res.rel.push(rx, ry);
       ang = Math.atan2(ry, rx);
     }
     let da = ang - prevAng;
@@ -261,7 +271,9 @@ let simT = 0, frameNo = 0, warpIdx = 0;
 let pred = null, csmPred = null, heat = 0, dragAcc = 0, burning = false, hasThrusted = false;
 let flashText = '', flashUntil = 0;
 const particles = [];
+// In free mode fx, fy are measured from the focus body, so the view rides along with it.
 const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0 };
+let focus = 'earth';
 
 const shipHalf = () => CONFIGS[ship.cfg].len / 2;
 const shipK = () => ship.cfg === 7 ? (ship.chute === 1 ? DRAG_CHUTE : DRAG_CAPSULE) : DRAG_STACK;
@@ -273,7 +285,7 @@ function reset() {
   csm = null; debris = []; particles.length = 0;
   moonLanded = false; dockArmed = false; done = false;
   simT = 0; pred = null; csmPred = null; flashText = '';
-  cam.zoom = 1; setCamFree(false); setWarp(0);
+  cam.zoom = 1; setCamFree(false); setFocus('earth'); setWarp(0);
 }
 function setWarp(i) {
   warpIdx = Math.max(0, Math.min(WARPS.length - 1, i));
@@ -281,9 +293,18 @@ function setWarp(i) {
 }
 function setCamFree(free) {
   cam.free = free;
-  if (free) { cam.fx = ship.x; cam.fy = ship.y; }
+  moonPos(simT);
+  if (free) { cam.fx = ship.x - (focus === 'moon' ? MX : 0); cam.fy = ship.y - (focus === 'moon' ? MY : 0); }
   document.getElementById('cam').textContent = free ? 'Cam: Free' : 'Cam: Follow';
 }
+// Focus picks the body the path is drawn relative to, and the body the free camera rides with.
+function setFocus(f) {
+  moonPos(simT);
+  if (f !== focus) { const k = f === 'moon' ? -1 : 1; cam.fx += k * MX; cam.fy += k * MY; } // keep the view where it is
+  focus = f;
+  document.getElementById('focus').textContent = f === 'moon' ? 'Focus: Moon' : 'Focus: Earth';
+}
+const toggleFocus = () => setFocus(focus === 'moon' ? 'earth' : 'moon');
 function flash(text) { flashText = text; flashUntil = performance.now() + 3500; }
 
 function die(reason, boom) {
@@ -359,6 +380,7 @@ function tap(id, fn) { document.getElementById(id).addEventListener('pointerdown
 tap('warpUp', () => setWarp(warpIdx + 1));
 tap('warpDown', () => setWarp(warpIdx - 1));
 tap('cam', () => setCamFree(!cam.free));
+tap('focus', toggleFocus);
 tap('reset', reset);
 tap('stage', doStage);
 tap('chute', doChute);
@@ -372,6 +394,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'Enter' || e.key === 'x' || e.key === 'X') doStage();
   else if (e.key === 'p' || e.key === 'P') doChute();
   else if (e.key === 'f' || e.key === 'F') setCamFree(!cam.free);
+  else if (e.key === 'm' || e.key === 'M') toggleFocus();
   else if (e.key === 'r' || e.key === 'R') reset();
 });
 window.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
@@ -528,7 +551,6 @@ function update(dt) {
         csm = null; csmPred = null; pred = null;
         flash('Docked. Time to go home.');
       }
-      else if (d < 15 && rv >= DOCK_SPEED) die('Hit the command module at ' + rv.toFixed(0) + ' m/s', true);
     }
     if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); }
     if (ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
@@ -561,7 +583,9 @@ function update(dt) {
   if (csm && (!csmPred || frameNo % 10 === 0)) { setBody(DRAG_STACK, 6.5); csmPred = predict(csm, simT); }
 
   // Camera: locked on the craft, or wherever the player dragged it. Zoom is manual.
-  if (cam.free) { cam.x = cam.fx; cam.y = cam.fy; } else { cam.x = ship.x; cam.y = ship.y; }
+  moonPos(simT);
+  if (cam.free) { cam.x = cam.fx + (focus === 'moon' ? MX : 0); cam.y = cam.fy + (focus === 'moon' ? MY : 0); }
+  else { cam.x = ship.x; cam.y = ship.y; }
   cam.s = Math.min(W, H) / 2 / 300 * cam.zoom;
 }
 
@@ -750,7 +774,10 @@ function draw() {
   // The waiting command module, its orbit, and a pointer to it when it is off screen.
   if (csm) {
     ctx.lineWidth = 1.5; ctx.setLineDash([2, 5]);
-    if (csmPred) { strokePath(csmPred.pts, 0, 0, 'rgba(140,240,170,.7)'); strokePath(csmPred.mpts, MX, MY, 'rgba(140,240,170,.7)'); }
+    if (csmPred) {
+      if (focus === 'moon') strokePath(csmPred.rel, MX, MY, 'rgba(140,240,170,.7)');
+      else strokePath(csmPred.abs, 0, 0, 'rgba(140,240,170,.7)');
+    }
     ctx.setLineDash([]);
     const cx = SX(csm.x), cy = SY(csm.y);
     at(csm.x, csm.y, csm.ang, Math.max(s, 12 / 13), () => drawVehicle(6, false));
@@ -765,27 +792,27 @@ function draw() {
     }
   }
 
-  // Predicted coasting path
+  // Predicted coasting path, in the frame of the focus body: as seen from Earth, or as seen
+  // from the Moon (drawn around the Moon where it is now).
   if (pred) {
-    // The Moon-view part is drawn around the Moon, or around where the Moon will be at arrival.
-    const ox = pred.ghost ? pred.ghost.x : MX, oy = pred.ghost ? pred.ghost.y : MY;
-    ctx.lineWidth = 1.5; ctx.setLineDash([3, 6]);
-    strokePath(pred.pts, 0, 0, 'rgba(255,255,255,.75)');
-    strokePath(pred.mpts, ox, oy, 'rgba(150,215,255,.9)');
-    if (pred.ghost) {
-      ctx.strokeStyle = 'rgba(200,205,225,.7)';
-      ctx.beginPath(); ctx.arc(SX(ox), SY(oy), Math.max(MOON_R * s, 2.5), 0, 2 * Math.PI); ctx.stroke();
-      ctx.setLineDash([]);
-      label('Moon at arrival', SX(ox) + MOON_R * s + 8, SY(oy) - MOON_R * s - 4, '#cfd6e4');
-    }
-    ctx.setLineDash([]);
     const gE = R + shipHalf(), gM = MOON_R + shipHalf();
-    if (pred.ap) marker(SX(pred.ap.x), SY(pred.ap.y), 'High ' + Math.round(pred.ap.r - gE) + ' m', '#ffd166', -6);
-    if (pred.pe) marker(SX(pred.pe.x), SY(pred.pe.y), 'Low ' + Math.round(pred.pe.r - gE) + ' m', '#7fe0ff', 16);
-    if (pred.mAp) marker(SX(ox + pred.mAp.x), SY(oy + pred.mAp.y), 'High ' + Math.round(pred.mAp.r - gM) + ' m', '#ffd166', -6);
-    if (pred.mPe) marker(SX(ox + pred.mPe.x), SY(oy + pred.mPe.y), 'Low ' + Math.round(pred.mPe.r - gM) + ' m', '#7fe0ff', 16);
-    if (pred.impact) cross(SX(pred.impact.x), SY(pred.impact.y));
-    if (pred.mImpact) cross(SX(ox + pred.mImpact.x), SY(oy + pred.mImpact.y));
+    ctx.lineWidth = 1.5; ctx.setLineDash([3, 6]);
+    if (focus === 'moon') {
+      strokePath(pred.rel, MX, MY, 'rgba(150,215,255,.9)');
+      ctx.setLineDash([]);
+      const lo = pred.mPe || pred.mNear;
+      if (pred.mAp) marker(SX(MX + pred.mAp.x), SY(MY + pred.mAp.y), 'High ' + Math.round(pred.mAp.r - gM) + ' m', '#ffd166', -6);
+      if (lo) marker(SX(MX + lo.x), SY(MY + lo.y), (pred.mPe ? 'Low ' : 'Closest ') + Math.round(lo.r - gM) + ' m', '#7fe0ff', 16);
+      if (pred.mImpact) cross(SX(MX + pred.mImpact.x), SY(MY + pred.mImpact.y));
+      if (pred.impact) cross(SX(MX + pred.impact.rx), SY(MY + pred.impact.ry));
+    } else {
+      strokePath(pred.abs, 0, 0, 'rgba(255,255,255,.75)');
+      ctx.setLineDash([]);
+      if (pred.ap) marker(SX(pred.ap.x), SY(pred.ap.y), 'High ' + Math.round(pred.ap.r - gE) + ' m', '#ffd166', -6);
+      if (pred.pe) marker(SX(pred.pe.x), SY(pred.pe.y), 'Low ' + Math.round(pred.pe.r - gE) + ' m', '#7fe0ff', 16);
+      if (pred.impact) cross(SX(pred.impact.x), SY(pred.impact.y));
+      if (pred.mImpact) cross(SX(pred.mImpact.ax), SY(pred.mImpact.ay));
+    }
   }
 
   // The craft is never drawn smaller than 16 px so it stays visible when zoomed out.
@@ -988,7 +1015,7 @@ function drawHud() {
 
   // Fuel for every stage, and the heat gauge
   const bw = 104, bx = W - 12 - bw;
-  let by = 150;
+  let by = document.getElementById('top').getBoundingClientRect().bottom + 16;
   ctx.font = '11px system-ui, sans-serif';
   const activeTank = CONFIGS[ship.cfg].tank;
   const tankGone = [ship.cfg > 0, ship.cfg > 1, ship.cfg > 2, ship.cfg === 7, ship.cfg > 4, ship.cfg > 5];
