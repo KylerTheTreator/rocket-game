@@ -95,7 +95,7 @@ const SCALE_H = ATMO / 5;            // air density falls by e every SCALE_H met
 const RHO_TOP = Math.exp(-ATMO / SCALE_H);
 // Drag strength, set by the speed at which drag equals weight at sea level.
 const DRAG_STACK = G0 / (60 * 60);   // rocket stages: terminal velocity 60 m/s
-const DRAG_CAPSULE = G0 / (28 * 28); // blunt capsule: 28 m/s
+const DRAG_CAPSULE = G0 / (14 * 14); // blunt capsule: 14 m/s
 const DRAG_CHUTE = G0 / (5 * 5);     // capsule under parachute: 5 m/s
 
 // The Moon keeps its real proportions (27% of Earth's radius, 1/6 of its surface gravity)
@@ -110,7 +110,7 @@ const PRED_K = 0.05 * Math.sqrt(MU / (R * R * R));
 
 // Mission rules
 const SAFE_LANDING = 8;     // m/s: touching anything faster than this destroys the craft
-const CHUTE_MAX_SPEED = 90; // m/s: the parachute rips off above this
+const CHUTE_MAX_SPEED = 40; // m/s: the parachute rips off above this
 const DOCK_DIST = 10;       // m, centre to centre: the two craft all but touch
 const DOCK_SPEED = 5;       // m/s relative
 const HEAT_Q0 = 35000;      // heating (density * v^3) below this does no harm
@@ -308,6 +308,7 @@ const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0, rot: 0, grou
 let focus = 'earth';
 let mode = 'apollo', menuOpen = true;   // mode: 'apollo' (the full mission) or 'sandbox' (no fuel limit, no dying)
 let eva = null;                         // the Moon-walk animation, while it plays
+let dock = null, splash = null;         // the docking and splashdown scenes, while they play
 let zoomBack = 0;                       // zoom to ease back to once the Moon walk is over
 
 const shipHalf = () => CONFIGS[ship.cfg].len / 2;
@@ -318,7 +319,7 @@ function reset() {
                         cfg: 0, chute: 0, heatH: 0, dead: null });
   fuel = TANKS.map(() => 1);
   csm = null; debris = []; particles.length = 0;
-  moonLanded = false; dockArmed = false; done = false; eva = null; zoomBack = 0; cam.rot = 0; cam.ground = false; hasThrusted = false;
+  moonLanded = false; dockArmed = false; done = false; eva = null; dock = null; splash = null; zoomBack = 0; cam.rot = 0; cam.ground = false; hasThrusted = false;
   simT = 0; pred = null; csmPred = null; flashText = '';
   cam.zoom = 1; setCamFree(false); setFocus('earth'); setWarp(0);
 }
@@ -457,7 +458,8 @@ window.addEventListener('blur', () => { input.left = input.right = input.thrust 
 // Zoom with the scroll wheel or a two-finger pinch. In free camera mode, drag to pan.
 function zoomBy(f) {
   cam.zoom = Math.max(0.012, Math.min(24, cam.zoom * f));
-  zoomBack = 0; if (eva) eva.pinched = true;   // the player's own zoom wins over the Moon-walk close-up
+  zoomBack = 0;
+  for (const o of [eva, dock, splash]) if (o) o.pinched = true;   // the player's own zoom wins over the Moon-walk close-up
 }
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -497,14 +499,42 @@ let seed = 12345;
 function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 const stars = [];
 for (let i = 0; i < 160; i++) stars.push({ u: rnd(), v: rnd(), b: 0.3 + 0.7 * rnd(), z: rnd() < 0.15 ? 1.6 : 1 });
-const blobs = [{ a: Math.PI / 2, d: 0.95, r: 260 }];
-for (let i = 0; i < 9; i++) blobs.push({ a: rnd() * 2 * Math.PI, d: 0.45 + 0.55 * rnd(), r: 120 + 240 * rnd() });
+// Earth's land. Each piece of coast is [centre angle, half-width (radians), reach inland (m)];
+// everything else along the rim is sea. The launch pad sits on the first one.
+const LANDS = [[Math.PI / 2, 0.42, 330], [3.55, 0.3, 260], [5.25, 0.4, 380], [0.15, 0.14, 150]];
+function isLand(a) {
+  for (const L of LANDS) if (Math.abs(Math.atan2(Math.sin(a - L[0]), Math.cos(a - L[0]))) < L[1]) return true;
+  return false;
+}
+const LAND_PTS = [], PATCHES = [], PEAKS = [], ISLANDS = [];
+for (const [a, w, depth] of LANDS) {
+  const pts = [], p1 = rnd() * 6, p2 = rnd() * 6;
+  for (let i = 0; i <= 24; i++) { const g = a - w + 2 * w * i / 24; pts.push(Math.cos(g) * (R + 6), Math.sin(g) * (R + 6)); }
+  for (let i = 0; i <= 28; i++) {
+    const u = i / 28, g = a + w - 2 * w * u;
+    const d = depth * Math.pow(Math.sin(Math.PI * u), 0.55) * (0.8 + 0.13 * Math.sin(7 * u + p1) + 0.1 * Math.sin(15 * u + p2));
+    pts.push(Math.cos(g) * (R - d), Math.sin(g) * (R - d));
+  }
+  LAND_PTS.push(pts);
+  const spot = (lo, hi) => { const g = a + (rnd() * 2 - 1) * w * 0.75, d = R - depth * (lo + (hi - lo) * rnd()); return { x: Math.cos(g) * d, y: Math.sin(g) * d, g }; };
+  for (let i = 0; i < 6; i++) PATCHES.push(Object.assign(spot(0.05, 0.7), { r: 25 + 45 * rnd(), c: '#2f7440' }));
+  for (let i = 0; i < 2; i++) PATCHES.push(Object.assign(spot(0.3, 0.7), { r: 30 + 40 * rnd(), c: '#b9ad6b' }));
+  PATCHES.push(Object.assign(spot(0.35, 0.6), { r: 12 + 12 * rnd(), c: '#2a72bd' }));
+  for (let i = 0; i < 4; i++) PEAKS.push(Object.assign(spot(0.25, 0.6), { r: 18 + 20 * rnd() }));
+}
+for (let i = 0; i < 4; i++) {
+  const g = rnd() * 2 * Math.PI, d = (0.1 + 0.4 * rnd()) * R, r = 50 + 80 * rnd();
+  ISLANDS.push({ x: Math.cos(g) * d, y: Math.sin(g) * d, r });
+  PATCHES.push({ x: Math.cos(g) * d + r * 0.2, y: Math.sin(g) * d, r: r * 0.5, c: '#2f7440' });
+}
 const features = [];
-for (let i = 0; i < 70; i++) {
+while (features.length < 46) {
   const a = rnd() * 2 * Math.PI;
-  if (Math.abs(a - Math.PI / 2) < 0.09) continue; // keep the launch pad clear
+  if (!isLand(a) || Math.abs(a - Math.PI / 2) < 0.09) continue; // on land only, and keep the launch pad clear
   features.push({ a, kind: rnd() < 0.7 ? 0 : 1, size: 10 + 14 * rnd() });
 }
+const DROPS = [];
+for (let i = 0; i < 18; i++) DROPS.push({ vx: (rnd() - 0.5) * 14, vy: 6 + rnd() * 9, z: 0.25 + rnd() * 0.3 });
 const craters = [];
 for (let i = 0; i < 14; i++) craters.push({ a: rnd() * 2 * Math.PI, d: 0.9 * Math.sqrt(rnd()), r: 14 + 40 * rnd() });
 
@@ -533,12 +563,26 @@ function ground(o, half, h) {
          settle(o, MX, MY, -MOON_W * MY, MOON_W * MX, MOON_R + half, h, 'moon');
 }
 
+// The scenes move the view in close (to px pixels per metre) unless the player zooms.
+function closeUp(o, dt, px) {
+  const want = px / (Math.min(W, H) / 2 / 300);
+  if (!cam.free && !o.pinched && o.t < 2 && cam.zoom < want) cam.zoom *= Math.pow(want / cam.zoom, Math.min(1, 4 * dt));
+}
+// The capsule is built for the sea: coming down on land ends the mission.
+function touchdown(body) {
+  if (ship.cfg !== 7 || body !== 'earth' || splash) return;
+  if (isLand(Math.atan2(ship.y, ship.x))) { die('The capsule came down on land. It has to land in the sea.', false); return; }
+  splash = { t: 0, chute: ship.chute === 1, zoom0: cam.zoom, pinched: false };
+  setWarp(0);
+  flash('Splashdown!');
+}
+
 function update(dt) {
-  const turn = ship.dead ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const turn = ship.dead || dock ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
   ship.ang += turn * 2.6 * dt;
   let half = shipHalf();
   const tank = CONFIGS[ship.cfg].tank;
-  burning = !ship.dead && !done && input.thrust && tank >= 0 && fuel[tank] > 0;
+  burning = !ship.dead && !done && !dock && input.thrust && tank >= 0 && fuel[tank] > 0;
   if (burning) { hasThrusted = true; if (warpIdx) setWarp(0); }
 
   // Flying through air is over in a blink at high warp, so cap it at 10x there.
@@ -569,7 +613,7 @@ function update(dt) {
       if (!hit) ship.landed = null;
       else if (!ship.landed && hit.speed > SAFE_LANDING) {
         die('Hit the ' + (hit.body === 'moon' ? 'Moon' : 'ground') + ' at ' + hit.speed.toFixed(0) + ' m/s', true);
-      } else ship.landed = hit.body;
+      } else { if (!ship.landed) touchdown(hit.body); ship.landed = hit.body; }
     }
     if (csm && ground(csm, 6.5, h) && mode !== 'sandbox') { csm = null; csmPred = null; die('The command module crashed', false); }
     for (let j = debris.length - 1; j >= 0; j--) {
@@ -592,8 +636,9 @@ function update(dt) {
     }
 
     // Heating goes with density * v^3. It builds up, and too much destroys the craft.
-    const q = rho * v * v * v;
-    heat = Math.max(0, Math.min(1, (q - HEAT_Q0) / 165000));
+    // The capsule's extra drag slows it high up in thin air, so its heating is scaled up to keep reentry fiery.
+    const q = rho * v * v * v * (ship.cfg === 7 ? 3 : 1);
+    heat = Math.max(0, Math.min(1, (q * (ship.cfg === 7 ? 4 / 3 : 1) - HEAT_Q0) / 165000));
     dragAcc = shipK() * rho * v * v;
     ship.heatH += (Math.max(0, q - HEAT_Q0) * (ship.cfg === 7 ? HEAT_CAPSULE : HEAT_STACK) - HEAT_COOL * ship.heatH) * total;
     if (ship.heatH < 0) ship.heatH = 0;
@@ -606,24 +651,44 @@ function update(dt) {
       const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
       if (!dockArmed) { if (d > 150) dockArmed = true; }
       else if (d < 120 && warpIdx > 1) setWarp(1);   // the target is small: no fast-forwarding past it
-      else if (d < DOCK_DIST && rv < DOCK_SPEED) {
+      else if (!dock && d < DOCK_DIST && rv < DOCK_SPEED) {
+        // Close and slow enough: the docking plays out by itself from here.
+        dock = { t: 0, ox: ship.x - csm.x, oy: ship.y - csm.y, a0: ship.ang, zoom0: cam.zoom, pinched: false, latched: false };
+        setWarp(0);
+      }
+    }
+    if (dock && csm) {
+      // 3 s to swing round and close nose to nose, a pause while the crew move across,
+      // then the lander is cast off and the command module is the craft again.
+      dock.t += dt;
+      closeUp(dock, dt, 7);
+      let k = Math.min(1, dock.t / DOCK_LEN); k = k * k * (3 - 2 * k);
+      const cx = Math.cos(csm.ang), cy = Math.sin(csm.ang), off = 6.5 + shipHalf();
+      const turnBy = Math.atan2(Math.sin(csm.ang + Math.PI - dock.a0), Math.cos(csm.ang + Math.PI - dock.a0));
+      Object.assign(ship, { x: csm.x + dock.ox + (cx * off - dock.ox) * k, y: csm.y + dock.oy + (cy * off - dock.oy) * k,
+                            vx: csm.vx, vy: csm.vy, ang: dock.a0 + turnBy * k, landed: null });
+      if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash('Docked. Time to go home.'); }
+      if (dock.t >= DOCK_LEN + 1.8) {
         addDebris('LMA', 3.3, ship.x, ship.y, null); // the lander is cast off
         Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: 6, landed: null });
-        csm = null; csmPred = null; pred = null;
-        flash('Docked. Time to go home.');
+        if (!dock.pinched && cam.zoom > dock.zoom0) zoomBack = dock.zoom0;
+        csm = null; csmPred = null; pred = null; dock = null;
       }
+    }
+    if (splash) {
+      splash.t += dt;
+      closeUp(splash, dt, 8);
+      if (mode === 'apollo' && splash.t >= SPLASH_LEN && !done) { done = true; setWarp(0); }
     }
     if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); eva = { t: 0, flag: false, zoom0: cam.zoom, pinched: false }; }
     // The Moon walk plays in real time and is called off if the lander leaves the ground.
     if (eva) {
       eva.t += dt;
       // Move in close enough to see the astronaut, and back out again afterwards.
-      const want = 12 / (Math.min(W, H) / 2 / 300);
-      if (!cam.free && !eva.pinched && eva.t < 2 && cam.zoom < want) cam.zoom *= Math.pow(want / cam.zoom, Math.min(1, 4 * dt));
+      closeUp(eva, dt, 12);
       if (ship.landed !== 'moon' || eva.t >= EVA_LEN) { if (!eva.pinched && cam.zoom > eva.zoom0) zoomBack = eva.zoom0; eva = null; }
       else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(); }
     }
-    if (mode === 'apollo' && ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
   } else {
     heat = 0; dragAcc = 0;
   }
@@ -676,6 +741,7 @@ function update(dt) {
 }
 
 // ---------- drawing ----------
+const WATER = '#2a72bd';
 const SX = x => W / 2 + (x - cam.x) * cam.s;
 const SY = y => H / 2 - (y - cam.y) * cam.s;
 
@@ -818,6 +884,70 @@ function drawVehicle(cfg, flame) {
   else partCM(y);
 }
 
+const ICON_BELOW = 10;   // px: a craft smaller than this on screen is shown as an arrow
+function craftIcon(color, flame) {
+  if (flame) poly([-2.5, 4, 0, 9 + 5 * Math.random(), 2.5, 4], '#ffb347');
+  ctx.strokeStyle = 'rgba(5,7,15,.8)'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(5, 5); ctx.lineTo(0, 2); ctx.lineTo(-5, 5); ctx.closePath(); ctx.stroke();
+  ctx.fillStyle = color; ctx.fill(); ctx.lineJoin = 'miter';
+}
+function pixelGuy(x, yf, P, right, step, salute) {
+  const g = (i, j, w, h, c) => box(x + i * P, yf + j * P, w * P, h * P, c);
+  g(0, -7, 3, 3, '#f2f2f2'); g(right ? 1 : 0, -6, 2, 1, '#d9a520');          // helmet, visor
+  g(0, -4, 3, 2, '#f2f2f2'); g(right ? -1 : 3, -5, 1, 3, '#b0b4bc');         // suit, backpack
+  g(0, -2, 1, step ? 1 : 2, '#f2f2f2'); g(2, -2, 1, step ? 2 : 1, '#f2f2f2');
+  if (salute) g(right ? 3 : -1, -6, 1, 2, '#f2f2f2');
+}
+
+// ---------- docking and splashdown ----------
+const DOCK_LEN = 3, SPLASH_LEN = 9;
+// The capsule settles about a metre into the water and bobs.
+const splashSink = () => 1.1 + 0.5 * Math.exp(-splash.t * 1.2) * Math.cos(splash.t * 5);
+// Played out at the capsule: spray, the parachute settling on the water, floats popping up
+// on top, and a recovery boat coming alongside. Drawn standing on the sea surface.
+function drawSplash() {
+  const t = splash.t, a = Math.atan2(ship.y, ship.x), top = -(5 - splashSink());
+  ctx.save();
+  ctx.translate(SX(Math.cos(a) * R), SY(Math.sin(a) * R));
+  ctx.rotate(Math.PI / 2 - a); ctx.scale(cam.s, cam.s);   // water line at y = 0, up is -y
+  if (splash.chute && t < 6) {
+    const k = Math.min(1, t / 2), cx = 7 + 3 * k, cy = -12 * (1 - k) * (1 - k);
+    ctx.globalAlpha = t < 4.5 ? 1 : (6 - t) / 1.5;
+    ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.15;
+    ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(cx - 5, cy); ctx.moveTo(0, top); ctx.lineTo(cx + 5, cy); ctx.stroke();
+    ctx.fillStyle = '#f08a3c';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 5 + 2 * k, 0.5 + 3.5 * (1 - k), 0, Math.PI, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#f5f5f5';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 2 + k, 0.5 + 3.5 * (1 - k), 0, Math.PI, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  if (t > 3.5) {
+    const k = Math.min(1, (t - 3.5) / 3), e = 1 - (1 - k) * (1 - k), bx = -(34 - 24 * e), by = 0.12 * Math.sin(t * 2.5);
+    box(bx - 2.6, by - 2.5, 3, 1.5, '#e6e9ee');
+    box(bx - 2.2, by - 2.2, 0.6, 0.5, '#2d3a55'); box(bx - 1.2, by - 2.2, 0.6, 0.5, '#2d3a55');
+    ctx.save(); ctx.translate(bx - 2.3, by - 2.5); ctx.scale(0.6, 0.6); partFlag(0); ctx.restore();
+    pixelGuy(bx + 1.4, by - 1.1, 0.22, true, 0, k >= 1 && Math.floor(t * 4) % 2 === 0);
+    poly([bx - 4.5, by - 1.1, bx + 4.8, by - 1.1, bx + 3.6, by + 0.6, bx - 4, by + 0.6], '#8e98a8');
+    box(bx - 4.5, by - 1.1, 9.3, 0.25, '#c8323a');
+  }
+  if (t > 1.5) {
+    const r = 0.45 * Math.min(1, (t - 1.5) * 3);
+    for (const [fx, fy] of [[-0.7, 0.2], [0.7, 0.2], [0, -0.35]]) {
+      ctx.fillStyle = '#f5f5f5'; ctx.beginPath(); ctx.arc(fx, top + fy, r, 0, 2 * Math.PI); ctx.fill();
+    }
+  }
+  box(-45, 0, 90, 2.4, WATER);                            // the sea, over whatever sits in it
+  if (t < 3) {
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.6 * (1 - t / 3)).toFixed(3) + ')';
+    ctx.fillRect(-(3 + 5 * t), -0.08, 2.5, 0.16); ctx.fillRect(0.5 + 5 * t, -0.08, 2.5, 0.16);
+  }
+  for (const d of DROPS) {
+    const y = -(d.vy * t - 7 * t * t);
+    if (y < 0) box(d.vx * t, y, d.z, d.z, '#cfe6ff');
+  }
+  ctx.restore();
+}
+
 function at(x, y, ang, scale, fn) {
   ctx.save(); ctx.translate(SX(x), SY(y)); ctx.rotate(Math.PI / 2 - ang); ctx.scale(scale, scale);
   fn(); ctx.restore();
@@ -892,10 +1022,25 @@ function draw() {
   // Earth
   ctx.save();
   ctx.beginPath(); ctx.arc(ex, ey, R * s, 0, 2 * Math.PI);
-  ctx.fillStyle = '#1f5fa8'; ctx.fill(); ctx.clip();
-  ctx.fillStyle = '#3d8b4a';
-  for (const b of blobs) {
-    ctx.beginPath(); ctx.arc(SX(Math.cos(b.a) * b.d * R), SY(Math.sin(b.a) * b.d * R), b.r * s, 0, 2 * Math.PI); ctx.fill();
+  const og = ctx.createRadialGradient(ex, ey, 0, ex, ey, R * s);
+  og.addColorStop(0, '#0f3566'); og.addColorStop(0.75, '#1f5fa8'); og.addColorStop(0.93, WATER); og.addColorStop(1, WATER);
+  ctx.fillStyle = og; ctx.fill(); ctx.clip();
+  // Land: pale shallows around the coast, then the land itself with forest, dry country, lakes and peaks.
+  ctx.beginPath();
+  for (const p of LAND_PTS) {
+    ctx.moveTo(SX(p[0]), SY(p[1]));
+    for (let i = 2; i < p.length; i += 2) ctx.lineTo(SX(p[i]), SY(p[i + 1]));
+    ctx.closePath();
+  }
+  for (const b of ISLANDS) { ctx.moveTo(SX(b.x) + b.r * s, SY(b.y)); ctx.arc(SX(b.x), SY(b.y), b.r * s, 0, 2 * Math.PI); }
+  ctx.lineJoin = 'round'; ctx.strokeStyle = '#3f8fd0'; ctx.lineWidth = 36 * s; ctx.stroke();
+  ctx.lineJoin = 'miter';
+  ctx.fillStyle = '#3d8b4a'; ctx.fill(); ctx.clip();
+  for (const p of PATCHES) { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), p.r * s, 0, 2 * Math.PI); ctx.fill(); }
+  if (s > 0.05) for (const p of PEAKS) {
+    ctx.save(); ctx.translate(SX(p.x), SY(p.y)); ctx.rotate(Math.PI / 2 - p.g); ctx.scale(s * p.r, s * p.r);
+    poly([-1, 0.5, 0, -1, 1, 0.5], '#7d8478'); poly([-0.33, -0.5, 0, -1, 0.33, -0.5, 0.1, -0.35, -0.1, -0.42], '#eef2f5');
+    ctx.restore();
   }
   ctx.restore();
   box(SX(-40), SY(R + 1), 80 * s, Math.max(2, 5 * s), '#8d939e'); // launch pad
@@ -934,7 +1079,8 @@ function draw() {
     }
     ctx.setLineDash([]);
     const cx = SX(csm.x), cy = SY(csm.y);
-    at(csm.x, csm.y, csm.ang, Math.max(s, 12 / 13), () => drawVehicle(6, false));
+    if (13 * s >= ICON_BELOW) at(csm.x, csm.y, csm.ang, s, () => drawVehicle(6, false));
+    else at(csm.x, csm.y, csm.ang, 1, () => craftIcon('#8df0a8', false));
     ctx.strokeStyle = '#8df0a8'; ctx.lineWidth = 1.5;
     // Where it really is on the screen, after the view's turn.
     const rc = Math.cos(cam.rot), rsn = Math.sin(cam.rot);
@@ -972,7 +1118,7 @@ function draw() {
     }
   }
 
-  // The craft is never drawn smaller than 16 px so it stays visible when zoomed out.
+  // rs sizes the air effects, which never shrink below what suits a 16 px craft.
   const len = CONFIGS[ship.cfg].len;
   const rs = Math.max(s, 16 / len);
   const fx = rs * Math.max(0.2, len / 50); // air effects scale with the craft
@@ -1037,9 +1183,10 @@ function draw() {
   ctx.globalCompositeOperation = 'source-over';
 
   if (!ship.dead) {
-    if (ship.chute === 1 && !ship.landed && speed > 0.5) {
+    const big = len * s >= ICON_BELOW;
+    if (ship.chute === 1 && !ship.landed && speed > 0.5 && big) {
       // Parachute trails behind, opposite to the direction of travel.
-      ctx.save(); ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(rs, rs);
+      ctx.save(); ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(s, s);
       ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.25;
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -8); ctx.moveTo(0, 0); ctx.lineTo(-16, 8); ctx.moveTo(0, 0); ctx.lineTo(-24, 0); ctx.stroke();
       ctx.fillStyle = '#f08a3c';
@@ -1048,7 +1195,21 @@ function draw() {
       ctx.beginPath(); ctx.ellipse(-16, 0, 8, 3.5, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
       ctx.restore();
     }
-    at(ship.x, ship.y, ship.ang, rs, () => drawVehicle(ship.cfg, burning));
+    // The craft is always drawn at its true size. Once that is too small to see, an arrow
+    // (with a flame when the engine is on) stands in for it.
+    if (!big) at(ship.x, ship.y, ship.ang, 1, () => craftIcon('#fff', burning));
+    else if (splash) {
+      const a = Math.atan2(ship.y, ship.x), sink = splashSink();
+      at(ship.x - Math.cos(a) * sink, ship.y - Math.sin(a) * sink, ship.ang + 0.1 * Math.exp(-splash.t / 3) * Math.sin(splash.t * 2.2), s, () => drawVehicle(7, false));
+      drawSplash();
+    }
+    else at(ship.x, ship.y, ship.ang, s, () => drawVehicle(ship.cfg, burning));
+    if (dock && dock.latched && dock.t < DOCK_LEN + 0.8 && csm) {
+      // A ring flashes at the joint as the two lock together.
+      const k = (dock.t - DOCK_LEN) / 0.8;
+      ctx.strokeStyle = 'rgba(141,240,168,' + (1 - k).toFixed(3) + ')'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(SX(csm.x + Math.cos(csm.ang) * 6.5), SY(csm.y + Math.sin(csm.ang) * 6.5), (2 + 8 * k) * s, 0, 2 * Math.PI); ctx.stroke();
+    }
     if (eva) drawEva();
   }
   ctx.restore();
@@ -1065,13 +1226,7 @@ function drawEva() {
   ctx.save();
   ctx.translate(SX(MX + Math.cos(a) * MOON_R), SY(MY + Math.sin(a) * MOON_R));
   ctx.rotate(Math.PI / 2 - a); ctx.scale(cam.s, cam.s);  // ground at y = 0, up is -y
-  const guy = (x, yf, right, step, salute) => {
-    const g = (i, j, w, h, c) => box(x + i * P, yf + j * P, w * P, h * P, c);
-    g(0, -7, 3, 3, '#f2f2f2'); g(right ? 1 : 0, -6, 2, 1, '#d9a520');          // helmet, visor
-    g(0, -4, 3, 2, '#f2f2f2'); g(right ? -1 : 3, -5, 1, 3, '#b0b4bc');         // suit, backpack
-    g(0, -2, 1, step ? 1 : 2, '#f2f2f2'); g(2, -2, 1, step ? 2 : 1, '#f2f2f2');
-    if (salute) g(right ? 3 : -1, -6, 1, 2, '#f2f2f2');
-  };
+  const guy = (x, yf, right, step, salute) => pixelGuy(x, yf, P, right, step, salute);
   const out = t > 1 && t < 9.9;
   if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
   if (ship.cfg === 4) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3'); // ladder
@@ -1102,6 +1257,8 @@ function syncButtons() {
   }
   const chuteOk = !ship.dead && !done && ship.cfg === 7 && ship.chute === 0;
   if (chuteOk !== chuteShown) { chuteShown = chuteOk; chuteBtn.classList.toggle('off', !chuteOk); }
+  // Lit up while it is safe to open: in the air and slow enough.
+  chuteBtn.classList.toggle('on', chuteOk && Math.hypot(ship.vx, ship.vy) < CHUTE_MAX_SPEED && density(Math.hypot(ship.x, ship.y) - R - shipHalf()) > 0);
 }
 
 function goalText(nearMoon) {
@@ -1128,7 +1285,8 @@ function goalText(nearMoon) {
     if (pred && (pred.impact || pred.minR - R - half < ATMO)) return 'Release the capsule before you reach the air';
     return 'Lower your path until it dips into the air';
   }
-  if (ship.chute === 1) return 'Touch down gently';
+  if (splash) return 'Wait for the recovery boat';
+  if (ship.chute === 1) return 'Come down in the sea';
   return 'Survive reentry, then open the parachute below ' + CHUTE_MAX_SPEED + ' m/s';
 }
 
@@ -1208,6 +1366,11 @@ function drawHud() {
       if (pred && pred.mImpact) { status = 'Path hits the Moon'; color = '#ff8f8f'; }
       else if (pred && pred.mClosed) { status = 'Orbiting the Moon'; color = '#8df0a8'; }
       else { status = 'Flying past the Moon'; color = '#ffd166'; }
+    }
+    else if (pred && pred.impact && ship.cfg >= 6) {
+      // Coming home: say whether the path ends on land or in the sea.
+      if (isLand(Math.atan2(pred.impact.y, pred.impact.x))) { status = 'Coming down on land: aim for the sea'; color = '#ff8f8f'; }
+      else { status = 'Coming down in the sea'; color = '#8df0a8'; }
     }
     else if (pred && pred.impact) { status = 'Path hits the ground'; color = '#ff8f8f'; }
     else if (pred && pred.ghost) { status = 'On course to meet the Moon'; color = '#9ad7ff'; }
