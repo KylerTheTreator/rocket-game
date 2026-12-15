@@ -41,10 +41,30 @@
   #warpRow { display: flex; align-items: center; gap: 4px; }
   #warpRow .btn { width: 36px; flex: none; font-size: 20px; }
   #warpLabel { flex: 1; text-align: center; font-size: 14px; }
+  #endRow { display: flex; gap: 4px; }
+  #endRow .btn { flex: 1; min-width: 0; }
+  #menu { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 12px; padding: 20px; box-sizing: border-box; background: rgba(5,7,15,.86); }
+  body:not(.menu) #menu { display: none; }
+  body.menu .btn, body.menu #top { visibility: hidden; }
+  #menu h1 { margin: 0; font-size: 28px; font-weight: 600; }
+  #menu p { margin: 0 0 6px; font-size: 14px; color: rgba(255,255,255,.7); }
+  .card { width: min(320px, 100%); box-sizing: border-box; padding: 14px 16px; border-radius: 14px; cursor: pointer;
+          border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.08);
+          -webkit-tap-highlight-color: transparent; }
+  .card:active { background: rgba(255,255,255,.25); }
+  .card b { display: block; font-size: 18px; margin-bottom: 4px; }
+  .card span { font-size: 13px; line-height: 1.35; color: rgba(255,255,255,.75); }
 </style>
 </head>
-<body>
+<body class="menu">
 <canvas id="c"></canvas>
+<div id="menu">
+  <h1>Rocket Game</h1>
+  <p>Choose a mission</p>
+  <div class="card" data-mode="apollo"><b>Apollo</b><span>Fly a Saturn V to the Moon, land, and bring the crew home. Fuel is tight.</span></div>
+  <div class="card" data-mode="sandbox"><b>Sandbox</b><span>The same rocket with endless fuel. Crashes and heat can't destroy it.</span></div>
+</div>
 <div id="top">
   <div id="warpRow">
     <div class="btn" id="warpDown" aria-label="Slower">&minus;</div>
@@ -53,7 +73,10 @@
   </div>
   <div class="btn" id="cam">Cam: Follow</div>
   <div class="btn" id="focus">Focus: Earth</div>
-  <div class="btn" id="reset">Reset</div>
+  <div id="endRow">
+    <div class="btn" id="reset">Reset</div>
+    <div class="btn" id="menuBtn">Menu</div>
+  </div>
 </div>
 <div class="btn" id="left" aria-label="Rotate left">&#9664;</div>
 <div class="btn" id="right" aria-label="Rotate right">&#9654;</div>
@@ -109,9 +132,9 @@ const CONFIGS = [
   { len: 52, tank: 0, flame: 8, action: 'Drop stage 1' },
   { len: 35, tank: 1, flame: 7, action: 'Drop stage 2' },
   { len: 24, tank: 2, flame: 5, action: 'Drop stage 3' },
-  { len: 23, tank: 3, flame: 3, action: 'Undock lander' },       // command/service module + lander
-  { len: 10, tank: 4, flame: 2.4, action: 'Drop descent stage' }, // whole lander
-  { len: 5.5, tank: 5, flame: 2, action: '' },                    // lander ascent stage
+  { len: 19, tank: 3, flame: 3, action: 'Undock lander' },       // command/service module + lander
+  { len: 6, tank: 4, flame: 1.5, action: 'Drop descent stage' }, // whole lander
+  { len: 3.3, tank: 5, flame: 1.2, action: '' },                    // lander ascent stage
   { len: 13, tank: 3, flame: 3, action: 'Release capsule' },      // command/service module
   { len: 5, tank: -1, flame: 0, action: '' },                     // capsule
 ];
@@ -274,6 +297,8 @@ const particles = [];
 // In free mode fx, fy are measured from the focus body, so the view rides along with it.
 const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0 };
 let focus = 'earth';
+let mode = 'apollo', menuOpen = true;   // mode: 'apollo' (the full mission) or 'sandbox' (no fuel limit, no dying)
+let eva = null;                         // the Moon-walk animation, while it plays
 
 const shipHalf = () => CONFIGS[ship.cfg].len / 2;
 const shipK = () => ship.cfg === 7 ? (ship.chute === 1 ? DRAG_CHUTE : DRAG_CAPSULE) : DRAG_STACK;
@@ -283,7 +308,7 @@ function reset() {
                         cfg: 0, chute: 0, heatH: 0, dead: null });
   fuel = TANKS.map(() => 1);
   csm = null; debris = []; particles.length = 0;
-  moonLanded = false; dockArmed = false; done = false;
+  moonLanded = false; dockArmed = false; done = false; eva = null; hasThrusted = false;
   simT = 0; pred = null; csmPred = null; flashText = '';
   cam.zoom = 1; setCamFree(false); setFocus('earth'); setWarp(0);
 }
@@ -308,7 +333,7 @@ const toggleFocus = () => setFocus(focus === 'moon' ? 'earth' : 'moon');
 function flash(text) { flashText = text; flashUntil = performance.now() + 3500; }
 
 function die(reason, boom) {
-  if (ship.dead) return;
+  if (ship.dead || mode === 'sandbox') return;
   ship.dead = reason; setWarp(0);
   if (boom) {
     for (let i = 0; i < 90; i++) {
@@ -330,6 +355,15 @@ function fixDebris(d, body) {
   d.fixed = body === 'moon' ? { body, rx: d.x - MX, ry: d.y - MY } : { body, rx: d.x, ry: d.y };
 }
 
+// Leave a flag standing on the Moon a few metres from the lander.
+function plantFlag() {
+  const dx = ship.x - MX, dy = ship.y - MY, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+  const fl = { kind: 'FLAG', half: 1.5, x: MX + ux * (MOON_R + 1.5) - uy * 5, y: MY + uy * (MOON_R + 1.5) + ux * 5,
+               vx: 0, vy: 0, ang: Math.atan2(uy, ux), fixed: null };
+  fixDebris(fl, 'moon');
+  debris.push(fl);
+}
+
 // The stage button: drop the spent part, or undock the lander, depending on where we are.
 function doStage() {
   if (ship.dead || done) return;
@@ -347,12 +381,12 @@ function doStage() {
   else if (c === 2) drop('S3', 11, 3);
   else if (c === 3) {
     // The lander rides nose-to-nose on the command module, so it leaves flipped around.
-    csm = { x: ship.x - ax * 5, y: ship.y - ay * 5, vx: ship.vx - ax * 0.5, vy: ship.vy - ay * 0.5, ang: ship.ang };
+    csm = { x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx - ax * 0.5, vy: ship.vy - ay * 0.5, ang: ship.ang };
     ship.x += ax * 6.5; ship.y += ay * 6.5; ship.vx += ax * 0.5; ship.vy += ay * 0.5;
     ship.ang += Math.PI; ship.cfg = 4; dockArmed = false; csmPred = null;
     flash('Lander undocked. The command module waits in orbit.');
   }
-  else if (c === 4) drop('LMD', 4.5, 5);
+  else if (c === 4) drop('LMD', 2.7, 5);
   else if (c === 6) drop('SM', 8, 7);
   else return;
   if (ship.landed && c !== 4) ship.landed = null;
@@ -382,11 +416,21 @@ tap('warpDown', () => setWarp(warpIdx - 1));
 tap('cam', () => setCamFree(!cam.free));
 tap('focus', toggleFocus);
 tap('reset', reset);
+function setMenu(open) {
+  menuOpen = open;
+  document.body.classList.toggle('menu', open);
+  input.left = input.right = input.thrust = false;
+}
+tap('menuBtn', () => setMenu(true));
+for (const card of document.querySelectorAll('.card')) {
+  card.addEventListener('click', () => { mode = card.dataset.mode; reset(); setMenu(false); });
+}
 tap('stage', doStage);
 tap('chute', doChute);
 const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right',
                ArrowUp: 'thrust', w: 'thrust', W: 'thrust', ' ': 'thrust' };
 window.addEventListener('keydown', e => {
+  if (menuOpen) return;
   if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); return; }
   if (e.key === '.') setWarp(warpIdx + 1);          // no wrap-around at either end
   else if (e.key === ',') setWarp(warpIdx - 1);
@@ -493,7 +537,7 @@ function update(dt) {
       if (burning) {
         const T = TANKS[tank];
         tx = T.thrust * Math.cos(ship.ang); ty = T.thrust * Math.sin(ship.ang);
-        fuel[tank] -= T.thrust * h / T.dv;
+        if (mode !== 'sandbox') fuel[tank] -= T.thrust * h / T.dv;
         if (fuel[tank] <= 0) { fuel[tank] = 0; burning = false; }
       }
       setBody(shipK(), half);
@@ -511,7 +555,7 @@ function update(dt) {
         die('Hit the ' + (hit.body === 'moon' ? 'Moon' : 'ground') + ' at ' + hit.speed.toFixed(0) + ' m/s', true);
       } else ship.landed = hit.body;
     }
-    if (csm && ground(csm, 6.5, h)) { csm = null; csmPred = null; die('The command module crashed', false); }
+    if (csm && ground(csm, 6.5, h) && mode !== 'sandbox') { csm = null; csmPred = null; die('The command module crashed', false); }
     for (let j = debris.length - 1; j >= 0; j--) {
       const d = debris[j];
       if (d.fixed) continue;
@@ -537,7 +581,7 @@ function update(dt) {
     dragAcc = shipK() * rho * v * v;
     ship.heatH += (Math.max(0, q - HEAT_Q0) * (ship.cfg === 7 ? HEAT_CAPSULE : HEAT_STACK) - HEAT_COOL * ship.heatH) * total;
     if (ship.heatH < 0) ship.heatH = 0;
-    if (ship.heatH >= 1) die('Burned up in the atmosphere', true);
+    if (ship.heatH >= 1) { ship.heatH = 1; die('Burned up in the atmosphere', true); }
 
     if (ship.chute === 1 && v > CHUTE_MAX_SPEED) { ship.chute = 2; flash('Too fast: the parachute ripped off.'); }
 
@@ -546,25 +590,31 @@ function update(dt) {
       const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
       if (!dockArmed) { if (d > 150) dockArmed = true; }
       else if (d < DOCK_DIST && rv < DOCK_SPEED) {
-        addDebris('LMA', 5.5, ship.x, ship.y, null); // the lander is cast off
+        addDebris('LMA', 3.3, ship.x, ship.y, null); // the lander is cast off
         Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: 6, landed: null });
         csm = null; csmPred = null; pred = null;
         flash('Docked. Time to go home.');
       }
     }
-    if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); }
-    if (ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
+    if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); eva = { t: 0, flag: false }; }
+    // The Moon walk plays in real time and is called off if the lander leaves the ground.
+    if (eva) {
+      eva.t += dt;
+      if (ship.landed !== 'moon' || eva.t >= EVA_LEN) eva = null;
+      else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(); }
+    }
+    if (mode === 'apollo' && ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
   } else {
     heat = 0; dragAcc = 0;
   }
 
   // Sparks shed from the plasma are left behind in the (still) air.
   if (heat > 0) {
-    const spawn = heat * 90 * dt;
+    const spawn = heat * 110 * dt;
     let count = Math.floor(spawn) + (Math.random() < spawn % 1 ? 1 : 0);
     while (count-- > 0 && particles.length < 400) {
       const life = 0.5 + 0.9 * Math.random(), sp = 2 * shipHalf() * 0.8;
-      particles.push({ x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
+      particles.push({ spark: true, x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
                        vx: ship.vx * 0.35 + (Math.random() - 0.5) * 30, vy: ship.vy * 0.35 + (Math.random() - 0.5) * 30,
                        life, max: life, size: 2 + 3 * Math.random() });
     }
@@ -628,24 +678,85 @@ function partCM(y) {              // command module (the capsule): 5 tall
   box(-3.25, y - 0.7, 6.5, 0.7, '#5a4634');
   box(-0.7, y - 3.2, 1.4, 1, '#2d3a55');
 }
-function partLMD(y) {             // lander descent stage with legs: 4.5 tall
+// The lander is drawn at 60% of its old size so it fits inside the third-stage adapter.
+const LM = 0.6;
+function partLMD(y) {             // lander descent stage with legs: 2.7 tall
+  ctx.save(); ctx.translate(0, y); ctx.scale(LM, LM); y = 0;
   ctx.strokeStyle = '#8c8f98'; ctx.lineWidth = 0.5;
   ctx.beginPath(); ctx.moveTo(-4, y - 3.2); ctx.lineTo(-5.5, y - 0.2); ctx.moveTo(4, y - 3.2); ctx.lineTo(5.5, y - 0.2); ctx.stroke();
   box(-6.3, y - 0.35, 1.6, 0.35, '#8c8f98'); box(4.7, y - 0.35, 1.6, 0.35, '#8c8f98');
   poly([-0.9, y - 1.3, 0.9, y - 1.3, 1.5, y - 0.1, -1.5, y - 0.1], '#3b3f48');
   box(-4, y - 4.5, 8, 3.2, '#c9a13c');
   box(-4, y - 4.5, 8, 0.6, '#a07f2a');
+  ctx.restore();
 }
-function partLMA(y) {             // lander ascent stage: 5.5 tall
+function partLMA(y) {             // lander ascent stage: 3.3 tall
+  ctx.save(); ctx.translate(0, y); ctx.scale(LM, LM); y = 0;
   poly([-3, y, 3, y, 3.4, y - 3, 1.8, y - 5.5, -1.8, y - 5.5, -3.4, y - 3], '#b4bac6');
   poly([-1.6, y - 2.2, 1.6, y - 2.2, 0.9, y - 3.8, -0.9, y - 3.8], '#2d3a55');
+  ctx.restore();
 }
-const DEBRIS_PARTS = { S1: partS1, S2: partS2, S3: partS3, SM: y => partSM(y, true), LMD: partLMD, LMA: partLMA };
+function partFlag(y) {            // the flag left on the Moon: 3 tall
+  box(-0.08, y - 3, 0.16, 3, '#d7dbe3');
+  for (let i = 0; i < 4; i++) box(0.08, y - 3 + i * 0.25, 1.6, 0.25, i % 2 ? '#f2f2f2' : '#c8323a');
+  box(0.08, y - 3, 0.6, 0.5, '#2a3f8f');
+}
+const DEBRIS_PARTS = { S1: partS1, S2: partS2, S3: partS3, SM: y => partSM(y, true), LMD: partLMD, LMA: partLMA, FLAG: partFlag };
 
 function drawFlame(y, w) {
   const len = w * (3.2 + 2 * Math.random());
   poly([-w / 2, y, 0, y + len, w / 2, y], '#ff8a1e');
   poly([-w / 4, y, 0, y + len * 0.55, w / 4, y], '#ffe27a');
+}
+
+// Drag: a faint bow shock that sweeps back as drag grows, with flickering feathers streaming
+// off it and a soft vapour cone behind. Drawn with +x along the direction of travel.
+const CRAFT_HALF_WIDTH = [4.5, 4.5, 3.5, 3.25, 2.4, 2, 3.25, 3.25]; // per vehicle configuration
+const windWhite = a => 'rgba(235,245,255,' + Math.max(0, a).toFixed(3) + ')';
+function windCurve(a, x0, from, to, move) {
+  const st = from < to ? 3 : -3;
+  for (let y = from; st > 0 ? y <= to : y >= to; y += st) {
+    const x = x0 - a * y * y;
+    if (move && y === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+}
+function drawWind(k, t) {
+  const a = 0.012 + 0.034 * k;
+  ctx.lineCap = 'round';
+  // vapour cone, built from nested layers so its edges stay soft
+  const L = 40 + 30 * k, hw = 24 + 14 * k, flick = 0.9 + 0.2 * Math.random();
+  for (const [sc, al] of [[1, 0.14], [0.86, 0.14], [0.72, 0.16], [0.58, 0.18]]) {
+    const g = ctx.createLinearGradient(6, 0, -L * sc, 0);
+    g.addColorStop(0, windWhite(0)); g.addColorStop(0.35, windWhite(al * k * flick * 0.4)); g.addColorStop(1, windWhite(0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(6, -8);
+    ctx.quadraticCurveTo(-L * 0.3 * sc, -hw * 0.55 * sc, -L * sc, -hw * sc); ctx.lineTo(-L * sc, hw * sc);
+    ctx.quadraticCurveTo(-L * 0.3 * sc, hw * 0.55 * sc, 6, 8);
+    ctx.closePath(); ctx.fill();
+  }
+  // pressure crescent
+  ctx.beginPath(); windCurve(a, 18, -48, 48, true); windCurve(a * 1.25, 8, 48, -48, false); ctx.closePath();
+  let g = ctx.createLinearGradient(18, 0, 18 - a * 48 * 48, 0);
+  g.addColorStop(0, windWhite(0.2 * (0.1 + 0.5 * k))); g.addColorStop(1, windWhite(0));
+  ctx.fillStyle = g; ctx.fill();
+  // feathers
+  ctx.lineWidth = 1;
+  for (let y = -46; y <= 46; y += 3.5) {
+    const x = 17 - a * y * y, hsh = Math.sin(y * 12.9898) * 43758.5453, r = hsh - Math.floor(hsh);
+    const len = 1.2 * (6 + 30 * k) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * (4 + 6 * r) + r * 40)));
+    const sg = Math.sign(y) || 1;
+    g = ctx.createLinearGradient(x, y, x - len, y);
+    g.addColorStop(0, windWhite(0.4 * (0.1 + 0.6 * k) * (1 - Math.abs(y) / 58))); g.addColorStop(1, windWhite(0));
+    ctx.strokeStyle = g;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len, y + sg * len * 0.18); ctx.stroke();
+  }
+  // the shock itself: a hairline that fades toward its tips
+  const peak = 0.28 * (0.2 + 0.8 * k);
+  g = ctx.createLinearGradient(17, 0, 17 - a * 48 * 48, 0);
+  g.addColorStop(0, windWhite(peak)); g.addColorStop(0.5, windWhite(peak * 0.45)); g.addColorStop(1, windWhite(0));
+  ctx.strokeStyle = g; ctx.lineWidth = 0.8;
+  ctx.beginPath(); windCurve(a, 17, -48, 48, true); ctx.stroke();
+  ctx.lineCap = 'butt';
 }
 
 function drawVehicle(cfg, flame) {
@@ -662,10 +773,10 @@ function drawVehicle(cfg, flame) {
   } else if (cfg === 3) {
     partSM(y, true); y -= 8;
     partCM(y); y -= 5;
-    ctx.save(); ctx.translate(0, y - 5); ctx.scale(1, -1);   // the lander, docked upside down
-    partLMD(5); partLMA(0.5);
+    ctx.save(); ctx.translate(0, y); ctx.scale(1, -1);   // the lander, docked upside down
+    partLMA(3.3); partLMD(6);
     ctx.restore();
-  } else if (cfg === 4) { partLMD(y); partLMA(y - 4.5); }
+  } else if (cfg === 4) { partLMD(y); partLMA(y - 2.7); }
   else if (cfg === 5) partLMA(y);
   else if (cfg === 6) { partSM(y, true); partCM(y - 8); }
   else partCM(y);
@@ -824,6 +935,15 @@ function draw() {
   ctx.globalCompositeOperation = 'lighter';
   for (const p of particles) {
     const t = p.life / p.max;
+    if (p.spark) {
+      // Embers: short bright streaks that trail away from the craft.
+      const rvx = p.vx - ship.vx, rvy = p.vy - ship.vy, rl = Math.hypot(rvx, rvy) || 1, sl = p.size * 2.5 * Math.min(1, Math.max(s, 0.5));
+      ctx.strokeStyle = 'rgba(255,' + Math.round(70 + 180 * t) + ',' + Math.round(30 + 150 * t * t) + ',' + (0.9 * t).toFixed(3) + ')';
+      ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(SX(p.x), SY(p.y)); ctx.lineTo(SX(p.x) - rvx / rl * sl, SY(p.y) + rvy / rl * sl); ctx.stroke();
+      ctx.lineCap = 'butt';
+      continue;
+    }
     ctx.fillStyle = 'rgba(255,' + Math.round(60 + 170 * t) + ',' + Math.round(20 + 60 * t * t) + ',' + (0.55 * t).toFixed(3) + ')';
     ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), Math.max(1, p.size * t * Math.max(s, 0.5)), 0, 2 * Math.PI); ctx.fill();
   }
@@ -833,21 +953,14 @@ function draw() {
     ctx.save();
     ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(fx, fx);
     if (dragLevel > 0.02) {
-      // Drag: air streaks rushing past and a bow wave, both growing with the drag force.
-      const t = performance.now() / 1000;
-      const count = 4 + Math.round(10 * dragLevel), slen = 25 + 70 * dragLevel;
-      ctx.lineCap = 'round'; ctx.lineWidth = 1.6;
-      for (let i = 0; i < count; i++) {
-        const off = ((i * 0.618034) % 1 - 0.5) * 84;
-        const ph = (t * (1.2 + 1.5 * dragLevel) + i * 0.37) % 1;
-        const x0 = 45 - ph * (150 + 100 * dragLevel);
-        ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 * dragLevel * Math.sin(Math.PI * ph)).toFixed(3) + ')';
-        ctx.beginPath(); ctx.moveTo(x0, off); ctx.lineTo(x0 - slen, off); ctx.stroke();
-      }
-      ctx.strokeStyle = 'rgba(255,255,255,' + (0.6 * dragLevel).toFixed(3) + ')';
-      ctx.lineWidth = 1.5 + 2.5 * dragLevel;
-      ctx.beginPath(); ctx.arc(-6, 0, 42, -1, 1); ctx.stroke();
-      ctx.lineCap = 'butt';
+      // Size the wind to the craft as seen from the front, and start it just ahead of the leading end.
+      const rel = ship.ang - Math.atan2(ship.vy, ship.vx), ca = Math.abs(Math.cos(rel)), sa = Math.abs(Math.sin(rel));
+      const hw = len / 2 * sa + CRAFT_HALF_WIDTH[ship.cfg] * ca, hl = len / 2 * ca + CRAFT_HALF_WIDTH[ship.cfg] * sa;
+      const u = hw / 12;
+      ctx.save();
+      ctx.scale(rs / fx, rs / fx); ctx.translate(hl + 0.8 * hw - 17 * u, 0); ctx.scale(u, u);
+      drawWind(dragLevel, performance.now() / 1000);
+      ctx.restore();
     }
     if (heat > 0) {
       // Reentry: a hot shock layer on the leading side that streams back into a long plasma tail.
@@ -892,6 +1005,53 @@ function draw() {
     at(ship.x, ship.y, ship.ang, rs, () => drawVehicle(ship.cfg, burning));
   }
   drawHud();
+}
+
+// ---------- Moon walk ----------
+// A small pixel-art scene in its own panel: an astronaut climbs down, plants the flag,
+// salutes and climbs back in.
+const EVA_LEN = 11;
+const evaTop = () => Math.max(30, Math.round(H / 2 - 144 - 50));
+function drawEva() {
+  const P = 3, GW = 72, GH = 48, t = eva.t;
+  const X0 = Math.round((W - GW * P) / 2), Y0 = evaTop();
+  const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(X0 + Math.round(x) * P, Y0 + Math.round(y) * P, w * P, h * P); };
+  ctx.globalAlpha = Math.max(0, Math.min(1, t * 3, (EVA_LEN - t) * 2));
+  px(0, 0, GW, GH, '#000');
+  for (let i = 0; i < 16; i++) px((i * 29 + 7) % GW, (i * 17 + 3) % 30, 1, 1, i % 3 ? '#777' : '#ccc');
+  px(7, 5, 6, 4, '#2f6fbf'); px(8, 4, 4, 6, '#2f6fbf'); px(9, 5, 2, 2, '#4a9a5a'); px(11, 7, 1, 1, '#4a9a5a'); // Earth
+  px(0, 38, GW, 10, '#8e9098'); px(0, 38, GW, 1, '#b9bcc4');
+  px(4, 42, 6, 1, '#74767e'); px(40, 44, 8, 1, '#74767e'); px(61, 41, 5, 1, '#74767e'); px(24, 46, 4, 1, '#74767e');
+  // Lander
+  px(13, 33, 1, 5, '#8c8f98'); px(31, 33, 1, 5, '#8c8f98'); px(11, 37, 4, 1, '#8c8f98'); px(30, 37, 4, 1, '#8c8f98');
+  px(21, 35, 3, 2, '#3b3f48');
+  px(15, 31, 15, 4, '#c9a13c'); px(15, 31, 15, 1, '#a07f2a');
+  px(17, 23, 11, 8, '#b4bac6'); px(18, 22, 9, 1, '#b4bac6'); px(19, 25, 3, 2, '#2d3a55');
+  const out = t > 1 && t < 9.9;
+  px(25, 26, 3, 4, out ? '#1a1d24' : '#6b7280');                          // hatch
+  for (let y = 31; y < 38; y += 2) px(32, y, 2, 1, '#d7dbe3');             // ladder
+  const flagAt = (x, yb) => {
+    px(x, yb - 10, 1, 10, '#d7dbe3');
+    for (let i = 0; i < 4; i++) px(x + 1, yb - 10 + i, 6, 1, i % 2 ? '#f2f2f2' : '#c8323a');
+    px(x + 1, yb - 10, 2, 2, '#2a3f8f');
+  };
+  const guy = (x, yf, right, step, salute) => {
+    px(x, yf - 7, 3, 3, '#f2f2f2'); px(right ? x + 1 : x, yf - 6, 2, 1, '#d9a520');
+    px(x, yf - 4, 3, 2, '#f2f2f2'); px(right ? x - 1 : x + 3, yf - 5, 1, 3, '#b0b4bc');
+    px(x, yf - 2, 1, step ? 1 : 2, '#f2f2f2'); px(x + 2, yf - 2, 1, step ? 2 : 1, '#f2f2f2');
+    if (salute) px(right ? x + 3 : x - 1, yf - 6, 1, 2, '#f2f2f2');
+  };
+  const step = Math.floor(t * 6) % 2, hop = 38 - step;
+  if (t >= 4.5) flagAt(56, 39);
+  if (t > 1 && t < 2.5) guy(33, 30 + (t - 1) / 1.5 * 8, true, step, false);            // down the ladder
+  else if (t < 4.5 && t >= 2.5) { const x = 33 + (t - 2.5) / 2 * 18; guy(x, hop, true, step, false); flagAt(Math.round(x) + 4, hop - 1); }
+  else if (t >= 4.5 && t < 5.2) guy(51, 38, true, 0, false);
+  else if (t >= 5.2 && t < 6.4) guy(51, 38, true, 0, true);                             // salute
+  else if (t >= 6.4 && t < 8.4) guy(51 - (t - 6.4) / 2 * 18, hop, false, step, false);
+  else if (t >= 8.4 && t < 9.9) guy(33, 38 - (t - 8.4) / 1.5 * 8, false, step, false);  // back up
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1;
+  ctx.strokeRect(X0 - 0.5, Y0 - 0.5, GW * P + 1, GH * P + 1);
+  ctx.globalAlpha = 1;
 }
 
 // ---------- HUD ----------
@@ -997,7 +1157,7 @@ function drawHud() {
   let y = y0 + rows.length * rowH + 12;
   ctx.font = '600 13px system-ui, sans-serif';
   if (!ship.dead && !done) {
-    y = wrapText('Goal: ' + goalText(nearMoon), x0, y, Math.min(W - 150, 300), '#fff');
+    if (mode === 'apollo') y = wrapText('Goal: ' + goalText(nearMoon), x0, y, Math.min(W - 150, 300), '#fff');
     let status = '', color = '#cfd6e4';
     if (ship.landed) status = '';
     else if (nearMoon) {
@@ -1046,13 +1206,14 @@ function drawHud() {
     centre(moonLanded ? 'Mission complete!' : 'Home safe', H * 0.32, '600 24px system-ui, sans-serif', '#8df0a8');
     centre(moonLanded ? 'To the Moon and back.' : 'But nobody walked on the Moon this time.', H * 0.32 + 34, '15px system-ui, sans-serif', '#fff');
   } else if (performance.now() < flashUntil) {
-    centre(flashText, H * 0.3, '600 15px system-ui, sans-serif', '#fff');
+    centre(flashText, eva ? evaTop() - 22 : H * 0.3, '600 15px system-ui, sans-serif', '#fff');
   } else if (!hasThrusted) {
     centre('Hold ▲ to fire the engine.', H * 0.3, '14px system-ui, sans-serif', '#fff');
     centre('Drop each stage when its fuel runs out.', H * 0.3 + 20, '14px system-ui, sans-serif', '#fff');
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  if (eva) drawEva();
 }
 
 reset();
@@ -1060,7 +1221,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  update(dt);
+  if (!menuOpen) update(dt);
   draw();
   requestAnimationFrame(frame);
 }
