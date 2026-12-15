@@ -111,7 +111,7 @@ const PRED_K = 0.05 * Math.sqrt(MU / (R * R * R));
 // Mission rules
 const SAFE_LANDING = 8;     // m/s: touching anything faster than this destroys the craft
 const CHUTE_MAX_SPEED = 90; // m/s: the parachute rips off above this
-const DOCK_DIST = 60;       // m
+const DOCK_DIST = 10;       // m, centre to centre: the two craft all but touch
 const DOCK_SPEED = 5;       // m/s relative
 const HEAT_Q0 = 35000;      // heating (density * v^3) below this does no harm
 const HEAT_STACK = 1 / 60000;    // how fast bare stages heat up
@@ -124,8 +124,8 @@ const TANKS = [
   { name: 'Stage 2', thrust: 14, dv: 75 },
   { name: 'Stage 3', thrust: 10, dv: 75 },
   { name: 'Service module', thrust: 6, dv: 34 },
-  { name: 'Lander descent', thrust: 5, dv: 34 },
-  { name: 'Lander ascent', thrust: 5, dv: 36 },
+  { name: 'Lander descent', thrust: 5, dv: 48 },
+  { name: 'Lander ascent', thrust: 5, dv: 50 },
 ];
 // What the player is flying at each step of the mission.
 const CONFIGS = [
@@ -199,7 +199,7 @@ function predict(s0, t0) {
   const r0 = Math.hypot(s.x, s.y);
   const res = { abs: [s.x, s.y], rel: [s.x - MX, s.y - MY], ghost: null, ap: null, pe: null, impact: null,
                 mAp: null, mPe: null, mNear: null, mImpact: null, mClosed: false, escape: false, minR: r0, maxR: r0 };
-  let swept = 0, rising = null, mRising = null;
+  let swept = 0, rising = null, mRising = null, leftMoon = false;
   let prevAng = inMoon ? Math.atan2(s.y - MY, s.x - MX) : Math.atan2(s.y, s.x);
   for (let i = 0; i < 8000; i++) {
     const px = s.x, py = s.y, pmx = MX, pmy = MY;
@@ -252,7 +252,15 @@ function predict(s0, t0) {
         res.rel.push(res.mImpact.x, res.mImpact.y);
         break;
       }
-      if (dm2 > SOI * 1.1) break;
+      if (dm2 > SOI * 1.1) {
+        // Left the Moon's pull: carry on around Earth, so the way home is drawn too.
+        if (leftMoon) break;
+        leftMoon = true; inMoon = false;
+        res.abs.push(s.x, s.y);
+        res.rel.push(rx, ry);
+        swept = 0; rising = null; prevAng = Math.atan2(s.y, s.x);
+        continue;
+      }
       const nowRising = dm2 > dm;
       if (rising !== null && nowRising !== rising) {
         if (rising && !res.mAp) res.mAp = { x: px - pmx, y: py - pmy, r: dm };
@@ -295,10 +303,12 @@ let pred = null, csmPred = null, heat = 0, dragAcc = 0, burning = false, hasThru
 let flashText = '', flashUntil = 0;
 const particles = [];
 // In free mode fx, fy are measured from the focus body, so the view rides along with it.
-const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0 };
+// rot turns the view so the ground is at the bottom while the craft is close to it.
+const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0, rot: 0, ground: false };
 let focus = 'earth';
 let mode = 'apollo', menuOpen = true;   // mode: 'apollo' (the full mission) or 'sandbox' (no fuel limit, no dying)
 let eva = null;                         // the Moon-walk animation, while it plays
+let zoomBack = 0;                       // zoom to ease back to once the Moon walk is over
 
 const shipHalf = () => CONFIGS[ship.cfg].len / 2;
 const shipK = () => ship.cfg === 7 ? (ship.chute === 1 ? DRAG_CHUTE : DRAG_CAPSULE) : DRAG_STACK;
@@ -308,7 +318,7 @@ function reset() {
                         cfg: 0, chute: 0, heatH: 0, dead: null });
   fuel = TANKS.map(() => 1);
   csm = null; debris = []; particles.length = 0;
-  moonLanded = false; dockArmed = false; done = false; eva = null; hasThrusted = false;
+  moonLanded = false; dockArmed = false; done = false; eva = null; zoomBack = 0; cam.rot = 0; cam.ground = false; hasThrusted = false;
   simT = 0; pred = null; csmPred = null; flashText = '';
   cam.zoom = 1; setCamFree(false); setFocus('earth'); setWarp(0);
 }
@@ -358,7 +368,7 @@ function fixDebris(d, body) {
 // Leave a flag standing on the Moon a few metres from the lander.
 function plantFlag() {
   const dx = ship.x - MX, dy = ship.y - MY, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-  const fl = { kind: 'FLAG', half: 1.5, x: MX + ux * (MOON_R + 1.5) - uy * 5, y: MY + uy * (MOON_R + 1.5) + ux * 5,
+  const fl = { kind: 'FLAG', half: 1.5, x: MX + ux * (MOON_R + 1.5) - uy * EVA_FLAG_X, y: MY + uy * (MOON_R + 1.5) + ux * EVA_FLAG_X,
                vx: 0, vy: 0, ang: Math.atan2(uy, ux), fixed: null };
   fixDebris(fl, 'moon');
   debris.push(fl);
@@ -445,7 +455,10 @@ window.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = fa
 window.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
 
 // Zoom with the scroll wheel or a two-finger pinch. In free camera mode, drag to pan.
-function zoomBy(f) { cam.zoom = Math.max(0.012, Math.min(14, cam.zoom * f)); }
+function zoomBy(f) {
+  cam.zoom = Math.max(0.012, Math.min(24, cam.zoom * f));
+  zoomBack = 0; if (eva) eva.pinched = true;   // the player's own zoom wins over the Moon-walk close-up
+}
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   zoomBy(Math.exp(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.0015));
@@ -462,7 +475,10 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (touches.size === 1) {
-    if (cam.free) { cam.fx -= dx / cam.s; cam.fy += dy / cam.s; }
+    if (cam.free) {
+      const c = Math.cos(cam.rot), sn = Math.sin(cam.rot);
+      cam.fx -= (dx * c + dy * sn) / cam.s; cam.fy += (dy * c - dx * sn) / cam.s;
+    }
   } else if (touches.size === 2) {
     const [a, b] = [...touches.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -589,6 +605,7 @@ function update(dt) {
     if (csm && !ship.dead) {
       const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
       if (!dockArmed) { if (d > 150) dockArmed = true; }
+      else if (d < 120 && warpIdx > 1) setWarp(1);   // the target is small: no fast-forwarding past it
       else if (d < DOCK_DIST && rv < DOCK_SPEED) {
         addDebris('LMA', 3.3, ship.x, ship.y, null); // the lander is cast off
         Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: 6, landed: null });
@@ -596,11 +613,14 @@ function update(dt) {
         flash('Docked. Time to go home.');
       }
     }
-    if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); eva = { t: 0, flag: false }; }
+    if (ship.landed === 'moon' && (ship.cfg === 4 || ship.cfg === 5) && !moonLanded) { moonLanded = true; flash('The Eagle has landed.'); eva = { t: 0, flag: false, zoom0: cam.zoom, pinched: false }; }
     // The Moon walk plays in real time and is called off if the lander leaves the ground.
     if (eva) {
       eva.t += dt;
-      if (ship.landed !== 'moon' || eva.t >= EVA_LEN) eva = null;
+      // Move in close enough to see the astronaut, and back out again afterwards.
+      const want = 12 / (Math.min(W, H) / 2 / 300);
+      if (!cam.free && !eva.pinched && eva.t < 2 && cam.zoom < want) cam.zoom *= Math.pow(want / cam.zoom, Math.min(1, 4 * dt));
+      if (ship.landed !== 'moon' || eva.t >= EVA_LEN) { if (!eva.pinched && cam.zoom > eva.zoom0) zoomBack = eva.zoom0; eva = null; }
       else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(); }
     }
     if (mode === 'apollo' && ship.cfg === 7 && ship.landed === 'earth' && !ship.dead) { done = true; setWarp(0); }
@@ -636,6 +656,22 @@ function update(dt) {
   moonPos(simT);
   if (cam.free) { cam.x = cam.fx + (focus === 'moon' ? MX : 0); cam.y = cam.fy + (focus === 'moon' ? MY : 0); }
   else { cam.x = ship.x; cam.y = ship.y; }
+  // Close to the ground of Earth or the Moon (in follow mode), turn the view so that down is
+  // down. It switches on below 150 m and off above 250 m, and eases between the two.
+  {
+    const nearM = Math.hypot(ship.x - MX, ship.y - MY) < SOI;
+    const gx = ship.x - (nearM ? MX : 0), gy = ship.y - (nearM ? MY : 0);
+    const alt = Math.hypot(gx, gy) - (nearM ? MOON_R : R) - half;
+    if (alt < 150) cam.ground = true; else if (alt > 250) cam.ground = false;
+    const want = cam.ground && !cam.free ? Math.atan2(gy, gx) - Math.PI / 2 : 0;
+    const diff = Math.atan2(Math.sin(want - cam.rot), Math.cos(want - cam.rot));
+    cam.rot += diff * Math.min(1, 3 * dt);
+    cam.rot = Math.atan2(Math.sin(cam.rot), Math.cos(cam.rot));
+  }
+  if (zoomBack) {
+    cam.zoom *= Math.pow(zoomBack / cam.zoom, Math.min(1, 3 * dt));
+    if (Math.abs(cam.zoom / zoomBack - 1) < 0.01) { cam.zoom = zoomBack; zoomBack = 0; }
+  }
   cam.s = Math.min(W, H) / 2 / 300 * cam.zoom;
 }
 
@@ -794,7 +830,9 @@ function label(text, x, y, color) {
 }
 function marker(x, y, text, color, dy) {
   ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fill();
-  label(text, x + 8, y + dy, color);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-cam.rot);   // keep the words upright when the view is turned
+  label(text, 8, dy, color);
+  ctx.restore();
 }
 function cross(x, y) {
   ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2;
@@ -813,9 +851,14 @@ function draw() {
   ctx.fillStyle = '#05070f';
   ctx.fillRect(0, 0, W, H);
 
+  // Everything in the world is drawn turned about the middle of the screen.
+  const D = Math.hypot(W, H);
+  ctx.save();
+  ctx.translate(W / 2, H / 2); ctx.rotate(cam.rot); ctx.translate(-W / 2, -H / 2);
+
   for (const st of stars) {
-    const x = (((st.u * W - cam.x * 0.02) % W) + W) % W;
-    const y = (((st.v * H + cam.y * 0.02) % H) + H) % H;
+    const x = (W - D) / 2 + (((st.u * D - cam.x * 0.02) % D) + D) % D;
+    const y = (H - D) / 2 + (((st.v * D + cam.y * 0.02) % D) + D) % D;
     ctx.fillStyle = 'rgba(255,255,255,' + st.b + ')';
     ctx.fillRect(x, y, st.z, st.z);
   }
@@ -833,7 +876,7 @@ function draw() {
   if (s > 0.12) {
     for (const f of features) {
       const fx = SX(Math.cos(f.a) * R), fy = SY(Math.sin(f.a) * R);
-      if (fx < -60 || fx > W + 60 || fy < -60 || fy > H + 60) continue;
+      if (Math.hypot(fx - W / 2, fy - H / 2) > D / 2 + 60) continue;
       ctx.save(); ctx.translate(fx, fy); ctx.rotate(Math.PI / 2 - f.a); ctx.scale(s, s);
       if (f.kind === 0) {
         box(-1.5, -f.size * 0.4, 3, f.size * 0.4 + 2, '#5a3d25');
@@ -893,7 +936,10 @@ function draw() {
     const cx = SX(csm.x), cy = SY(csm.y);
     at(csm.x, csm.y, csm.ang, Math.max(s, 12 / 13), () => drawVehicle(6, false));
     ctx.strokeStyle = '#8df0a8'; ctx.lineWidth = 1.5;
-    if (cx > 20 && cx < W - 20 && cy > 20 && cy < H - 20) {
+    // Where it really is on the screen, after the view's turn.
+    const rc = Math.cos(cam.rot), rsn = Math.sin(cam.rot);
+    const tx = W / 2 + (cx - W / 2) * rc - (cy - H / 2) * rsn, ty = H / 2 + (cx - W / 2) * rsn + (cy - H / 2) * rc;
+    if (tx > 20 && tx < W - 20 && ty > 20 && ty < H - 20) {
       ctx.beginPath(); ctx.arc(cx, cy, Math.max(DOCK_DIST * s, 12), 0, 2 * Math.PI); ctx.stroke();
     } else {
       const a = Math.atan2(cy - H / 2, cx - W / 2), rad = Math.min(W, H) / 2 - 40;
@@ -1003,55 +1049,45 @@ function draw() {
       ctx.restore();
     }
     at(ship.x, ship.y, ship.ang, rs, () => drawVehicle(ship.cfg, burning));
+    if (eva) drawEva();
   }
+  ctx.restore();
   drawHud();
 }
 
 // ---------- Moon walk ----------
-// A small pixel-art scene in its own panel: an astronaut climbs down, plants the flag,
-// salutes and climbs back in.
-const EVA_LEN = 11;
-const evaTop = () => Math.max(30, Math.round(H / 2 - 144 - 50));
+// Played out at the real lander: an astronaut climbs down, carries the flag out, plants
+// it, salutes and climbs back in. Drawn in chunky squares, standing on the Moon's surface.
+const EVA_LEN = 11, EVA_FLAG_X = 7;     // seconds; metres from the lander to the flag
 function drawEva() {
-  const P = 3, GW = 72, GH = 48, t = eva.t;
-  const X0 = Math.round((W - GW * P) / 2), Y0 = evaTop();
-  const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(X0 + Math.round(x) * P, Y0 + Math.round(y) * P, w * P, h * P); };
-  ctx.globalAlpha = Math.max(0, Math.min(1, t * 3, (EVA_LEN - t) * 2));
-  px(0, 0, GW, GH, '#000');
-  for (let i = 0; i < 16; i++) px((i * 29 + 7) % GW, (i * 17 + 3) % 30, 1, 1, i % 3 ? '#777' : '#ccc');
-  px(7, 5, 6, 4, '#2f6fbf'); px(8, 4, 4, 6, '#2f6fbf'); px(9, 5, 2, 2, '#4a9a5a'); px(11, 7, 1, 1, '#4a9a5a'); // Earth
-  px(0, 38, GW, 10, '#8e9098'); px(0, 38, GW, 1, '#b9bcc4');
-  px(4, 42, 6, 1, '#74767e'); px(40, 44, 8, 1, '#74767e'); px(61, 41, 5, 1, '#74767e'); px(24, 46, 4, 1, '#74767e');
-  // Lander
-  px(13, 33, 1, 5, '#8c8f98'); px(31, 33, 1, 5, '#8c8f98'); px(11, 37, 4, 1, '#8c8f98'); px(30, 37, 4, 1, '#8c8f98');
-  px(21, 35, 3, 2, '#3b3f48');
-  px(15, 31, 15, 4, '#c9a13c'); px(15, 31, 15, 1, '#a07f2a');
-  px(17, 23, 11, 8, '#b4bac6'); px(18, 22, 9, 1, '#b4bac6'); px(19, 25, 3, 2, '#2d3a55');
-  const out = t > 1 && t < 9.9;
-  px(25, 26, 3, 4, out ? '#1a1d24' : '#6b7280');                          // hatch
-  for (let y = 31; y < 38; y += 2) px(32, y, 2, 1, '#d7dbe3');             // ladder
-  const flagAt = (x, yb) => {
-    px(x, yb - 10, 1, 10, '#d7dbe3');
-    for (let i = 0; i < 4; i++) px(x + 1, yb - 10 + i, 6, 1, i % 2 ? '#f2f2f2' : '#c8323a');
-    px(x + 1, yb - 10, 2, 2, '#2a3f8f');
-  };
+  const t = eva.t, P = 0.22, a = Math.atan2(ship.y - MY, ship.x - MX);
+  const top = ship.cfg === 4 ? -2.7 : 0;                 // where the cabin floor is
+  ctx.save();
+  ctx.translate(SX(MX + Math.cos(a) * MOON_R), SY(MY + Math.sin(a) * MOON_R));
+  ctx.rotate(Math.PI / 2 - a); ctx.scale(cam.s, cam.s);  // ground at y = 0, up is -y
   const guy = (x, yf, right, step, salute) => {
-    px(x, yf - 7, 3, 3, '#f2f2f2'); px(right ? x + 1 : x, yf - 6, 2, 1, '#d9a520');
-    px(x, yf - 4, 3, 2, '#f2f2f2'); px(right ? x - 1 : x + 3, yf - 5, 1, 3, '#b0b4bc');
-    px(x, yf - 2, 1, step ? 1 : 2, '#f2f2f2'); px(x + 2, yf - 2, 1, step ? 2 : 1, '#f2f2f2');
-    if (salute) px(right ? x + 3 : x - 1, yf - 6, 1, 2, '#f2f2f2');
+    const g = (i, j, w, h, c) => box(x + i * P, yf + j * P, w * P, h * P, c);
+    g(0, -7, 3, 3, '#f2f2f2'); g(right ? 1 : 0, -6, 2, 1, '#d9a520');          // helmet, visor
+    g(0, -4, 3, 2, '#f2f2f2'); g(right ? -1 : 3, -5, 1, 3, '#b0b4bc');         // suit, backpack
+    g(0, -2, 1, step ? 1 : 2, '#f2f2f2'); g(2, -2, 1, step ? 2 : 1, '#f2f2f2');
+    if (salute) g(right ? 3 : -1, -6, 1, 2, '#f2f2f2');
   };
-  const step = Math.floor(t * 6) % 2, hop = 38 - step;
-  if (t >= 4.5) flagAt(56, 39);
-  if (t > 1 && t < 2.5) guy(33, 30 + (t - 1) / 1.5 * 8, true, step, false);            // down the ladder
-  else if (t < 4.5 && t >= 2.5) { const x = 33 + (t - 2.5) / 2 * 18; guy(x, hop, true, step, false); flagAt(Math.round(x) + 4, hop - 1); }
-  else if (t >= 4.5 && t < 5.2) guy(51, 38, true, 0, false);
-  else if (t >= 5.2 && t < 6.4) guy(51, 38, true, 0, true);                             // salute
-  else if (t >= 6.4 && t < 8.4) guy(51 - (t - 6.4) / 2 * 18, hop, false, step, false);
-  else if (t >= 8.4 && t < 9.9) guy(33, 38 - (t - 8.4) / 1.5 * 8, false, step, false);  // back up
-  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1;
-  ctx.strokeRect(X0 - 0.5, Y0 - 0.5, GW * P + 1, GH * P + 1);
-  ctx.globalAlpha = 1;
+  const out = t > 1 && t < 9.9;
+  if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
+  if (ship.cfg === 4) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3'); // ladder
+  const step = Math.floor(t * 6) % 2, hop = -step * P;
+  const x1 = -2.9, x2 = -3.7, x3 = -EVA_FLAG_X + 0.7;
+  if (t > 1 && t < 2.5) { const k = (t - 1) / 1.5; guy(x1 + (x2 - x1) * k, top * (1 - k), false, step, false); }
+  else if (t >= 2.5 && t < 4.5) {
+    const x = x2 + (x3 - x2) * (t - 2.5) / 2;
+    ctx.save(); ctx.translate(x - 0.7, hop - 0.3); partFlag(0); ctx.restore();  // carrying the flag
+    guy(x, hop, false, step, false);
+  }
+  else if (t >= 4.5 && t < 5.2) guy(x3, 0, false, 0, false);
+  else if (t >= 5.2 && t < 6.4) guy(x3, 0, false, 0, true);
+  else if (t >= 6.4 && t < 8.4) guy(x3 + (x2 - x3) * (t - 6.4) / 2, hop, true, step, false);
+  else if (t >= 8.4 && t < 9.9) { const k = (t - 8.4) / 1.5; guy(x2 + (x1 - x2) * k, top * k, true, step, false); }
+  ctx.restore();
 }
 
 // ---------- HUD ----------
@@ -1085,7 +1121,10 @@ function goalText(nearMoon) {
     return 'Get within ' + DOCK_DIST + ' m of the command module at under ' + DOCK_SPEED + ' m/s';
   }
   if (c === 6) {
-    if (nearMoon) return 'Burn forward to leave the Moon for Earth';
+    if (nearMoon) {
+      if (pred && !pred.mClosed && !pred.mImpact && (pred.impact || pred.minR - R - half < ATMO)) return 'On course for Earth: coast home';
+      return 'Burn forward to leave the Moon for Earth';
+    }
     if (pred && (pred.impact || pred.minR - R - half < ATMO)) return 'Release the capsule before you reach the air';
     return 'Lower your path until it dips into the air';
   }
@@ -1122,39 +1161,44 @@ function drawHud() {
   const nearMoon = Math.hypot(ship.x - MX, ship.y - MY) < SOI;
   const px = ship.x - (nearMoon ? MX : 0), py = ship.y - (nearMoon ? MY : 0);
   const ux = ship.vx + (nearMoon ? MOON_W * MY : 0), uy = ship.vy - (nearMoon ? MOON_W * MX : 0);
-  const mu = nearMoon ? MU_M : MU;
   const r = Math.hypot(px, py), v = Math.hypot(ux, uy);
-  const nx = px / r, ny = py / r;
-  const vr = ux * nx + uy * ny;
-  const vt = Math.abs(ux * -ny + uy * nx);
   const alt = r - (nearMoon ? MOON_R : R) - half;
-  const rows = [
-    ['Measured from', nearMoon ? 'Moon' : 'Earth'],
-    ['Altitude', Math.round(alt) + ' m'],
-    ['Speed', v.toFixed(1) + ' m/s'],
-    ['Vertical', (vr >= 0 ? '+' : '') + vr.toFixed(1) + ' m/s'],
-    ['Sideways', vt.toFixed(1) + ' m/s'],
-    ['Orbit needs', Math.sqrt(mu / r).toFixed(1) + ' m/s'],
-    ['Drag', dragAcc.toFixed(1) + ' m/s²'],
-  ];
-  if (csm) {
-    rows.push(['Module dist', Math.round(Math.hypot(ship.x - csm.x, ship.y - csm.y)) + ' m']);
-    rows.push(['Module rel', Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy).toFixed(1) + ' m/s']);
-  }
-
-  const x0 = 12, y0 = 12, rowH = 16;
-  ctx.fillStyle = 'rgba(5,7,15,.55)';
-  ctx.fillRect(x0 - 6, y0 - 4, 176, rows.length * rowH + 8);
-  ctx.font = '12px system-ui, sans-serif';
+  // A short panel: speed, altitude, and only what matters right now (the module to dock
+  // with, the fuel of the stage that is burning, heat while it is building). It starts
+  // below the phone's status bar, level with the buttons on the right.
+  const topBox = document.getElementById('top').getBoundingClientRect();
+  const x0 = 14 + Math.max(0, W - topBox.right - 10), pw = 150;
+  const activeTank = CONFIGS[ship.cfg].tank;
+  const showDock = csm && dockArmed && !ship.landed;
+  const showFuel = mode === 'apollo' && activeTank >= 0 && !ship.dead;
+  const showHeat = ship.heatH > 0.01;
+  let y = topBox.top + 2;
+  ctx.fillStyle = 'rgba(5,7,15,.6)';
+  ctx.fillRect(x0 - 8, y - 6, pw + 16, 56 + (showDock ? 18 : 0) + (showFuel ? 26 : 0) + (showHeat ? 26 : 0));
   ctx.textBaseline = 'top';
-  rows.forEach((row, i) => {
-    ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.textAlign = 'left'; ctx.fillText(row[0], x0, y0 + i * rowH);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText(row[1], x0 + 164, y0 + i * rowH);
-  });
+  const stat = (name, value, big) => {
+    ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.fillText(name, x0, y + (big ? 7 : 0));
+    ctx.font = big ? '600 20px system-ui, sans-serif' : '13px system-ui, sans-serif';
+    ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.fillText(value, x0 + pw, y);
+    y += big ? 27 : 18;
+  };
+  const gauge = (name, frac, color) => {
+    ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.fillText(name, x0, y);
+    bar(x0, y + 16, pw, frac, color, false);
+    y += 26;
+  };
+  stat('Speed', v.toFixed(1) + ' m/s', true);
+  stat('Altitude', Math.round(alt) + ' m', false);
+  if (showDock) stat('Module', Math.round(Math.hypot(ship.x - csm.x, ship.y - csm.y)) + ' m · ' +
+                               Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy).toFixed(1) + ' m/s', false);
+  if (showFuel) gauge(TANKS[activeTank].name + ' fuel', fuel[activeTank], fuel[activeTank] > 0.25 ? '#8df0a8' : '#ff8f8f');
+  if (showHeat) gauge('Heat', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166');
   ctx.textAlign = 'left';
 
   // Goal and flight status
-  let y = y0 + rows.length * rowH + 12;
+  y += 12;
   ctx.font = '600 13px system-ui, sans-serif';
   if (!ship.dead && !done) {
     if (mode === 'apollo') y = wrapText('Goal: ' + goalText(nearMoon), x0, y, Math.min(W - 150, 300), '#fff');
@@ -1173,25 +1217,6 @@ function drawHud() {
     if (status) wrapText(status, x0, y, Math.min(W - 150, 300), color);
   }
 
-  // Fuel for every stage, and the heat gauge
-  const bw = 104, bx = W - 12 - bw;
-  let by = document.getElementById('top').getBoundingClientRect().bottom + 16;
-  ctx.font = '11px system-ui, sans-serif';
-  const activeTank = CONFIGS[ship.cfg].tank;
-  const tankGone = [ship.cfg > 0, ship.cfg > 1, ship.cfg > 2, ship.cfg === 7, ship.cfg > 4, ship.cfg > 5];
-  TANKS.forEach((T, i) => {
-    const active = i === activeTank && !ship.dead;
-    ctx.globalAlpha = tankGone[i] ? 0.35 : 1;
-    ctx.fillStyle = active ? '#fff' : 'rgba(255,255,255,.7)';
-    ctx.fillText(T.name + (active ? ' ◀' : ''), bx, by);
-    ctx.globalAlpha = 1;
-    bar(bx, by + 13, bw, fuel[i], fuel[i] > 0.25 ? '#8df0a8' : '#ff8f8f', tankGone[i]);
-    by += 24;
-  });
-  ctx.fillStyle = 'rgba(255,255,255,.7)';
-  ctx.fillText('Heat', bx, by);
-  bar(bx, by + 13, bw, ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166', false);
-
   // Centre messages
   ctx.textAlign = 'center';
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,7,15,.85)';
@@ -1206,14 +1231,13 @@ function drawHud() {
     centre(moonLanded ? 'Mission complete!' : 'Home safe', H * 0.32, '600 24px system-ui, sans-serif', '#8df0a8');
     centre(moonLanded ? 'To the Moon and back.' : 'But nobody walked on the Moon this time.', H * 0.32 + 34, '15px system-ui, sans-serif', '#fff');
   } else if (performance.now() < flashUntil) {
-    centre(flashText, eva ? evaTop() - 22 : H * 0.3, '600 15px system-ui, sans-serif', '#fff');
+    centre(flashText, H * 0.3,'600 15px system-ui, sans-serif', '#fff');
   } else if (!hasThrusted) {
     centre('Hold ▲ to fire the engine.', H * 0.3, '14px system-ui, sans-serif', '#fff');
     centre('Drop each stage when its fuel runs out.', H * 0.3 + 20, '14px system-ui, sans-serif', '#fff');
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  if (eva) drawEva();
 }
 
 reset();
