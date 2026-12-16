@@ -501,33 +501,193 @@ let seed = 12345;
 function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 const stars = [];
 for (let i = 0; i < 160; i++) stars.push({ u: rnd(), v: rnd(), b: 0.3 + 0.7 * rnd(), z: rnd() < 0.15 ? 1.6 : 1 });
-// Earth's land. Each piece of coast is [centre angle, half-width (radians), reach inland (m)];
-// everything else along the rim is sea. The launch pad sits on the first one.
-const LANDS = [[Math.PI / 2, 0.42, 330], [3.55, 0.3, 260], [5.25, 0.4, 380], [0.15, 0.14, 150]];
-function isLand(a) {
-  for (const L of LANDS) if (Math.abs(Math.atan2(Math.sin(a - L[0]), Math.cos(a - L[0]))) < L[1]) return true;
-  return false;
-}
-const LAND_PTS = [], PATCHES = [], PEAKS = [], ISLANDS = [];
-for (const [a, w, depth] of LANDS) {
-  const pts = [], p1 = rnd() * 6, p2 = rnd() * 6;
-  for (let i = 0; i <= 24; i++) { const g = a - w + 2 * w * i / 24; pts.push(Math.cos(g) * (R + 6), Math.sin(g) * (R + 6)); }
-  for (let i = 0; i <= 28; i++) {
-    const u = i / 28, g = a + w - 2 * w * u;
-    const d = depth * Math.pow(Math.sin(Math.PI * u), 0.55) * (0.8 + 0.13 * Math.sin(7 * u + p1) + 0.1 * Math.sin(15 * u + p2));
-    pts.push(Math.cos(g) * (R - d), Math.sin(g) * (R - d));
+// Earth's surface: continents and islands with wobbly coasts, each with its own mix of forest,
+// dry grass, desert, mountains, lakes and rivers. Shapes are stored on a disc of radius 1 with
+// y pointing down the screen. Each land is [angle (deg), distance from the centre, half-size
+// along the rim, half-size towards the centre, options].
+const EARTH_SPEC = { seed: 77, lands: [
+  [92, .83, .5, .36, { desert: [[.5, .1]], forest: 2, dry: 1, peaks: 3, pu: -.3, pv: .2, rough: .42 }],   // the launch pad's continent
+  [166, .8, .28, .36, { forest: 2, dry: 1, lake: 1, rough: .5 }],
+  [18, .8, .3, .36, { desert: [[-.2, .3]], forest: 1, peaks: 2, pu: .25, pv: .1, rough: .5 }],
+  [252, .2, .54, .36, { rot: .25, desert: [[.5, -.1]], forest: 3, dry: 2, peaks: 4, pu: -.25, pv: 0, lake: 1, lu: .15, lv: .4, rough: .5 }],
+  [352, .99, .09, .07, { forest: 0 }],
+  [300, .76, .11, .06, { forest: 1 }], [225, .78, .07, .05, { forest: 0 }], [262, .8, .05, .035, { forest: 0 }],
+  [128, .4, .13, .08, { forest: 1, dry: 1 }], [52, .42, .1, .07, { forest: 1 }]] };
+function blobPts(cx, cy, rx, ry, rot, rnd, rough) {
+  const ph = [], am = [];
+  for (let k = 2; k <= 7; k++) { ph.push(rnd() * 6.283); am.push(rough * (0.5 + rnd()) / (k * 0.75)); }
+  const pts = [], n = 40, c = Math.cos(rot), s = Math.sin(rot);
+  for (let i = 0; i < n; i++) {
+    const t = i / n * 6.283; let r = 1;
+    for (let k = 0; k < 6; k++) r += am[k] * Math.sin((k + 2) * t + ph[k]);
+    const x = rx * r * Math.cos(t), y = ry * r * Math.sin(t);
+    pts.push(cx + x * c - y * s, cy + x * s + y * c);
   }
-  LAND_PTS.push(pts);
-  const spot = (lo, hi) => { const g = a + (rnd() * 2 - 1) * w * 0.75, d = R - depth * (lo + (hi - lo) * rnd()); return { x: Math.cos(g) * d, y: Math.sin(g) * d, g }; };
-  for (let i = 0; i < 6; i++) PATCHES.push(Object.assign(spot(0.05, 0.7), { r: 25 + 45 * rnd(), c: '#2f7440' }));
-  for (let i = 0; i < 2; i++) PATCHES.push(Object.assign(spot(0.3, 0.7), { r: 30 + 40 * rnd(), c: '#b9ad6b' }));
-  PATCHES.push(Object.assign(spot(0.35, 0.6), { r: 12 + 12 * rnd(), c: '#2a72bd' }));
-  for (let i = 0; i < 4; i++) PEAKS.push(Object.assign(spot(0.25, 0.6), { r: 18 + 20 * rnd() }));
+  return pts;
 }
-for (let i = 0; i < 4; i++) {
-  const g = rnd() * 2 * Math.PI, d = (0.1 + 0.4 * rnd()) * R, r = 50 + 80 * rnd();
-  ISLANDS.push({ x: Math.cos(g) * d, y: Math.sin(g) * d, r });
-  PATCHES.push({ x: Math.cos(g) * d + r * 0.2, y: Math.sin(g) * d, r: r * 0.5, c: '#2f7440' });
+function buildEarth(spec) {
+  let sd = spec.seed >>> 0;
+  const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const E = { lands: [], clouds: [], waves: [] };
+  for (const [ad, d, rx, ry, o = {}] of spec.lands) {
+    const a = ad * Math.PI / 180, cx = Math.cos(a) * d, cy = -Math.sin(a) * d, rot = o.rot !== undefined ? o.rot : -a + Math.PI / 2;
+    const land = { pts: blobPts(cx, cy, rx, ry, rot, rnd, o.rough === undefined ? 0.55 : o.rough), cx, cy, rad: Math.max(rx, ry) * 1.9,
+                   patches: [], clumps: [], rivers: [], specks: [] };
+    E.lands.push(land);
+    const at = (u, v) => { const x = u * rx, y = v * ry, c = Math.cos(rot), s = Math.sin(rot); return [cx + x * c - y * s, cy + x * s + y * c]; };
+    const add = (kind, u, v, sx, sy, r) => {
+      const p = at(u, v), pr = rot + (rnd() - 0.5);
+      const q = { kind, c: p, sx: sx * rx, sy: sy * ry, rot: pr, pts: blobPts(p[0], p[1], sx * rx, sy * ry, pr, rnd, r) };
+      land.patches.push(q); return q;
+    };
+    const nF = o.forest === undefined ? Math.round(1 + rnd() * 2) : o.forest;
+    for (let i = 0; i < nF; i++) add('forest', (rnd() * 2 - 1) * 0.6, (rnd() * 2 - 1) * 0.55, 0.2 + rnd() * 0.25, 0.2 + rnd() * 0.25, 0.8);
+    if (o.desert) for (const sdp of o.desert) add('desert', sdp[0], sdp[1], 0.34 + rnd() * 0.12, 0.4 + rnd() * 0.15, 0.6);
+    if (o.dry) for (let i = 0; i < o.dry; i++) add('dry', (rnd() * 2 - 1) * 0.5, (rnd() * 2 - 1) * 0.45, 0.25 + rnd() * 0.1, 0.3, 0.6);
+    if (o.peaks) {
+      const u0 = o.pu === undefined ? (rnd() - 0.5) * 0.5 : o.pu, v0 = o.pv === undefined ? 0.3 : o.pv;
+      const h = add('high', u0, v0, 0.1 + o.peaks * 0.07, 0.2, 0.45);
+      for (let i = 0; i < o.peaks; i++) add('peak', u0 + (i - (o.peaks - 1) / 2) * 0.13, v0 + (rnd() - 0.5) * 0.12, 0.05, 0.07, 0.22);
+      for (let k = 0; k < 2; k++) {
+        const dir = rnd() * 6.283, len = (0.5 + rnd() * 0.5) * Math.max(rx, ry), w = rnd() * 6, pts = [];
+        for (let i = 0; i <= 24; i++) {
+          const t = i / 24, off = Math.sin(t * 9 + w) * 0.018 * (1 - t * 0.3);
+          pts.push(h.c[0] + Math.cos(dir) * len * t - Math.sin(dir) * off, h.c[1] + Math.sin(dir) * len * t + Math.cos(dir) * off);
+        }
+        land.rivers.push(pts);
+      }
+    }
+    if (o.lake) add('lake', o.lu === undefined ? (rnd() - 0.5) * 0.5 : o.lu, o.lv === undefined ? 0.2 : o.lv, 0.09, 0.1, 0.5);
+    const nC = Math.round(rx * ry * 260);
+    for (let i = 0; i < nC; i++) {
+      const t = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.9, p = at(Math.cos(t) * r, Math.sin(t) * r), sz = 0.012 + rnd() * 0.022;
+      land.clumps.push({ x: p[0], y: p[1], pts: blobPts(p[0], p[1], sz * (1 + rnd()), sz, rnd() * 3, rnd, 0.5), c: rnd() < 0.5 ? '#2a6a3a' : '#4d9a52' });
+    }
+    const nS = Math.round(rx * ry * 1500);
+    for (let i = 0; i < nS; i++) { const t = rnd() * 6.283, r = Math.sqrt(rnd()), p = at(Math.cos(t) * r, Math.sin(t) * r); land.specks.push(p[0], p[1], rnd() < 0.5 ? 1 : 0); }
+  }
+  for (let i = 0; i < 9; i++) {
+    const t = rnd() * 6.283, r = 0.15 + rnd() * 0.6, parts = [];
+    for (let j = 0; j < 9; j++) parts.push([(rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.05, 0.018 + rnd() * 0.028]);
+    E.clouds.push({ x: Math.cos(t) * r, y: Math.sin(t) * r, rot: t + 1.57 + (rnd() - 0.5), parts });
+  }
+  for (let i = 0; i < 110; i++) { const t = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.97; E.waves.push([Math.cos(t) * r, Math.sin(t) * r, 0.012 + rnd() * 0.02]); }
+  return E;
+}
+const EARTH = buildEarth(EARTH_SPEC);
+// A closed curve through a ring of points (x, y pairs on the unit disc), drawn at ox, oy with scale k.
+function smoothRing(p, ox, oy, k) {
+  const n = p.length;
+  ctx.moveTo(ox + (p[n - 2] + p[0]) / 2 * k, oy + (p[n - 1] + p[1]) / 2 * k);
+  for (let i = 0; i < n; i += 2) {
+    const j = (i + 2) % n;
+    ctx.quadraticCurveTo(ox + p[i] * k, oy + p[i + 1] * k, ox + (p[i] + p[j]) / 2 * k, oy + (p[i + 1] + p[j + 1]) / 2 * k);
+  }
+  ctx.closePath();
+}
+// Which parts of the rim are land: worked out once from the coastlines, in half-degree steps.
+const RIM_LAND = [];
+for (let i = 0; i < 720; i++) {
+  const a = i / 720 * 2 * Math.PI, x = Math.cos(a) * 0.998, y = -Math.sin(a) * 0.998;
+  let inside = false;
+  for (const l of EARTH.lands) {
+    const p = l.pts, n = p.length; let c = false;
+    for (let k = 0, j = n - 2; k < n; j = k, k += 2) {
+      if ((p[k + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[k]) * (y - p[k + 1]) / (p[j + 1] - p[k + 1]) + p[k]) c = !c;
+    }
+    if (c) { inside = true; break; }
+  }
+  RIM_LAND.push(inside);
+}
+function isLand(a) {
+  const i = Math.round(a / (2 * Math.PI) * 720);
+  return RIM_LAND[((i % 720) + 720) % 720];
+}
+const EARTH_COL = { forest: '#2f7440', desert: '#cdb878', dry: '#8fae5a', peak: '#eef2f5', high: '#8f9a80', lake: '#2a72bd' };
+function drawEarth(ex, ey, Rs) {
+  const far = Math.hypot(W, H) / 2;                                   // skip what is off screen
+  const seen = (x, y, rad) => Math.hypot(ex + x * Rs - W / 2, ey + y * Rs - H / 2) < far + rad * Rs;
+  const lands = () => { ctx.beginPath(); for (const l of EARTH.lands) smoothRing(l.pts, ex, ey, Rs); };
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ex, ey, Rs, 0, 2 * Math.PI);
+  const og = ctx.createRadialGradient(ex, ey, Rs * 0.1, ex, ey, Rs);
+  og.addColorStop(0, '#1a5296'); og.addColorStop(1, WATER);
+  ctx.fillStyle = og; ctx.fill(); ctx.clip();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // Shallow water around the coasts, wave ticks, then a sand line and the land itself.
+  lands(); ctx.strokeStyle = 'rgba(70,140,210,.55)'; ctx.lineWidth = Rs * 0.12; ctx.stroke();
+  if (Rs > 150) {
+    ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = Math.max(1, Math.min(2.5, Rs * 0.006));
+    for (const w of EARTH.waves) {
+      if (!seen(w[0], w[1], w[2])) continue;
+      ctx.beginPath(); ctx.moveTo(ex + (w[0] - w[2]) * Rs, ey + w[1] * Rs);
+      ctx.quadraticCurveTo(ex + w[0] * Rs, ey + (w[1] - w[2] * 0.5) * Rs, ex + (w[0] + w[2]) * Rs, ey + w[1] * Rs); ctx.stroke();
+    }
+  }
+  lands(); ctx.strokeStyle = '#5aa6e0'; ctx.lineWidth = Rs * 0.045; ctx.stroke();
+  lands(); ctx.strokeStyle = '#e2d59a'; ctx.lineWidth = Rs * 0.016; ctx.stroke();
+  lands(); ctx.fillStyle = '#3d8b4a'; ctx.fill();
+  for (const l of EARTH.lands) {
+    if (!seen(l.cx, l.cy, l.rad)) continue;
+    ctx.save(); ctx.beginPath(); smoothRing(l.pts, ex, ey, Rs); ctx.clip();
+    const fill = kind => {
+      for (const p of l.patches) if (p.kind === kind) {
+        ctx.beginPath(); smoothRing(p.pts, ex, ey, Rs); ctx.fillStyle = EARTH_COL[kind]; ctx.fill();
+        if (kind === 'desert' && Rs > 100) {
+          // dune lines
+          ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(160,135,70,.45)'; ctx.lineWidth = Math.max(1, Math.min(3, Rs * 0.006));
+          const c = Math.cos(p.rot), s = Math.sin(p.rot);
+          for (let i = -4; i <= 4; i++) {
+            const ox = -s * i * p.sy * 0.28, oy = c * i * p.sy * 0.28;
+            ctx.beginPath();
+            for (let j = -10; j <= 10; j++) {
+              const t = j / 10 * p.sx * 1.3, wv = Math.sin(j * 0.9 + i) * p.sy * 0.06;
+              const px = ex + (p.c[0] + ox + c * t - s * wv) * Rs, py = ey + (p.c[1] + oy + s * t + c * wv) * Rs;
+              if (j === -10) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (kind === 'high') { ctx.strokeStyle = 'rgba(60,70,55,.35)'; ctx.lineWidth = Math.max(1, Math.min(4, Rs * 0.01)); ctx.stroke(); }
+      }
+    };
+    fill('dry'); fill('forest');
+    if (Rs > 60) for (const c of l.clumps) if (seen(c.x, c.y, 0.07)) { ctx.beginPath(); smoothRing(c.pts, ex, ey, Rs); ctx.fillStyle = c.c; ctx.fill(); }
+    if (Rs > 200) {
+      const z = Math.max(1, Math.min(4, Rs * 0.008)), sp = l.specks;
+      for (let i = 0; i < sp.length; i += 3) if (seen(sp[i], sp[i + 1], 0)) {
+        ctx.fillStyle = sp[i + 2] ? 'rgba(20,60,30,.22)' : 'rgba(190,220,150,.22)'; ctx.fillRect(ex + sp[i] * Rs, ey + sp[i + 1] * Rs, z, z);
+      }
+    }
+    fill('desert');
+    ctx.strokeStyle = '#3f86d0'; ctx.lineWidth = Math.max(1, Rs * 0.008);
+    for (const rv of l.rivers) { ctx.beginPath(); ctx.moveTo(ex + rv[0] * Rs, ey + rv[1] * Rs); for (let i = 2; i < rv.length; i += 2) ctx.lineTo(ex + rv[i] * Rs, ey + rv[i + 1] * Rs); ctx.stroke(); }
+    fill('lake'); fill('high'); fill('peak');
+    ctx.restore();
+  }
+  // Clouds (with shadows) show from far away and thin out as the view moves in close.
+  const cloudA = Math.max(0, Math.min(1, (900 - Rs) / 500));
+  if (cloudA > 0) for (let pass = 0; pass < 2; pass++) for (const c of EARTH.clouds) {
+    ctx.save(); ctx.translate(ex + (c.x + (pass ? 0 : 0.018)) * Rs, ey + (c.y + (pass ? 0 : 0.022)) * Rs); ctx.rotate(c.rot);
+    ctx.fillStyle = pass ? 'rgba(255,255,255,' + (0.6 * cloudA).toFixed(3) + ')' : 'rgba(0,10,40,' + (0.16 * cloudA).toFixed(3) + ')';
+    for (const q of c.parts) { ctx.beginPath(); ctx.ellipse(q[0] * Rs, q[1] * Rs, q[2] * Rs * 1.3, q[2] * Rs * 0.8, 0, 0, 2 * Math.PI); ctx.fill(); }
+    ctx.restore();
+  }
+  // A lit side and a darker side, and a bright line of air at the rim.
+  const sh = ctx.createRadialGradient(ex - Rs * 0.25, ey - Rs * 0.3, Rs * 0.2, ex, ey, Rs * 1.05);
+  sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(0.5, 'rgba(0,0,30,0)'); sh.addColorStop(1, 'rgba(0,0,40,' + SHADE + ')');
+  ctx.fillStyle = sh; ctx.fillRect(ex - Rs, ey - Rs, 2 * Rs, 2 * Rs);
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  ctx.restore();
+}
+const SHADE = 0.3;
+// The colour of the sea at the rim at angle a, with the dark-side shading above taken into account.
+function waterAt(a) {
+  const x = Math.cos(a), y = -Math.sin(a), d = Math.hypot(x + 0.25, y + 0.3);
+  // the shading gradient runs between two circles; close enough to treat it as growing with d
+  const t = Math.max(0, Math.min(1, (d - 0.2) / 0.95)), k = t > 0.5 ? (t - 0.5) * 2 * SHADE : 0;
+  return 'rgb(' + Math.round(42 * (1 - k)) + ',' + Math.round(114 * (1 - k)) + ',' + Math.round(189 * (1 - k) + 40 * k) + ')';
 }
 const features = [];
 while (features.length < 46) {
@@ -946,7 +1106,7 @@ function drawSplash() {
       ctx.fillStyle = '#f5f5f5'; ctx.beginPath(); ctx.arc(fx, top + fy, r, 0, 2 * Math.PI); ctx.fill();
     }
   }
-  box(-45, 0, 90, 2.4, WATER);                            // the sea, over whatever sits in it
+  box(-45, 0, 90, 2.4, waterAt(a));                            // the sea, over whatever sits in it
   if (t < 3) {
     ctx.fillStyle = 'rgba(255,255,255,' + (0.6 * (1 - t / 3)).toFixed(3) + ')';
     ctx.fillRect(-(3 + 5 * t), -0.08, 2.5, 0.16); ctx.fillRect(0.5 + 5 * t, -0.08, 2.5, 0.16);
@@ -1030,29 +1190,7 @@ function draw() {
   }
 
   // Earth
-  ctx.save();
-  ctx.beginPath(); ctx.arc(ex, ey, R * s, 0, 2 * Math.PI);
-  const og = ctx.createRadialGradient(ex, ey, 0, ex, ey, R * s);
-  og.addColorStop(0, '#0f3566'); og.addColorStop(0.75, '#1f5fa8'); og.addColorStop(0.93, WATER); og.addColorStop(1, WATER);
-  ctx.fillStyle = og; ctx.fill(); ctx.clip();
-  // Land: pale shallows around the coast, then the land itself with forest, dry country, lakes and peaks.
-  ctx.beginPath();
-  for (const p of LAND_PTS) {
-    ctx.moveTo(SX(p[0]), SY(p[1]));
-    for (let i = 2; i < p.length; i += 2) ctx.lineTo(SX(p[i]), SY(p[i + 1]));
-    ctx.closePath();
-  }
-  for (const b of ISLANDS) { ctx.moveTo(SX(b.x) + b.r * s, SY(b.y)); ctx.arc(SX(b.x), SY(b.y), b.r * s, 0, 2 * Math.PI); }
-  ctx.lineJoin = 'round'; ctx.strokeStyle = '#3f8fd0'; ctx.lineWidth = 36 * s; ctx.stroke();
-  ctx.lineJoin = 'miter';
-  ctx.fillStyle = '#3d8b4a'; ctx.fill(); ctx.clip();
-  for (const p of PATCHES) { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), p.r * s, 0, 2 * Math.PI); ctx.fill(); }
-  if (s > 0.05) for (const p of PEAKS) {
-    ctx.save(); ctx.translate(SX(p.x), SY(p.y)); ctx.rotate(Math.PI / 2 - p.g); ctx.scale(s * p.r, s * p.r);
-    poly([-1, 0.5, 0, -1, 1, 0.5], '#7d8478'); poly([-0.33, -0.5, 0, -1, 0.33, -0.5, 0.1, -0.35, -0.1, -0.42], '#eef2f5');
-    ctx.restore();
-  }
-  ctx.restore();
+  drawEarth(ex, ey, R * s);
   box(SX(-40), SY(R + 1), 80 * s, Math.max(2, 5 * s), '#8d939e'); // launch pad
 
   // Moon: its orbit, the region where its pull dominates, and the Moon itself.
@@ -1340,7 +1478,7 @@ function drawHud() {
   const showDock = csm && dockArmed && !ship.landed;
   const showFuel = mode === 'apollo' && activeTank >= 0 && !ship.dead;
   const showHeat = ship.heatH > 0.01;
-  let y = topBox.top + 2;
+  let y = topBox.top + 18;   // clear of the fade iOS draws under the status bar
   ctx.fillStyle = 'rgba(5,7,15,.6)';
   ctx.fillRect(x0 - 8, y - 6, pw + 16, 56 + (showDock ? 18 : 0) + (showFuel ? 26 : 0) + (showHeat ? 26 : 0));
   ctx.textBaseline = 'top';
