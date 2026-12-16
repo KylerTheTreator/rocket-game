@@ -501,194 +501,93 @@ let seed = 12345;
 function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
 const stars = [];
 for (let i = 0; i < 160; i++) stars.push({ u: rnd(), v: rnd(), b: 0.3 + 0.7 * rnd(), z: rnd() < 0.15 ? 1.6 : 1 });
-// Earth's surface: continents and islands with wobbly coasts, each with its own mix of forest,
-// dry grass, desert, mountains, lakes and rivers. Shapes are stored on a disc of radius 1 with
-// y pointing down the screen. Each land is [angle (deg), distance from the centre, half-size
-// along the rim, half-size towards the centre, options].
-const EARTH_SPEC = { seed: 77, lands: [
-  [92, .83, .5, .36, { desert: [[.5, .1]], forest: 2, dry: 1, peaks: 3, pu: -.3, pv: .2, rough: .42 }],   // the launch pad's continent
-  [166, .8, .28, .36, { forest: 2, dry: 1, lake: 1, rough: .5 }],
-  [18, .8, .3, .36, { desert: [[-.2, .3]], forest: 1, peaks: 2, pu: .25, pv: .1, rough: .5 }],
-  [252, .2, .54, .36, { rot: .25, desert: [[.5, -.1]], forest: 3, dry: 2, peaks: 4, pu: -.25, pv: 0, lake: 1, lu: .15, lv: .4, rough: .5 }],
-  [352, .99, .09, .07, { forest: 0 }],
-  [300, .76, .11, .06, { forest: 1 }], [225, .78, .07, .05, { forest: 0 }], [262, .8, .05, .035, { forest: 0 }],
-  [128, .4, .13, .08, { forest: 1, dry: 1 }], [52, .42, .1, .07, { forest: 1 }]] };
-function blobPts(cx, cy, rx, ry, rot, rnd, rough) {
-  const ph = [], am = [];
-  for (let k = 2; k <= 7; k++) { ph.push(rnd() * 6.283); am.push(rough * (0.5 + rnd()) / (k * 0.75)); }
-  const pts = [], n = 40, c = Math.cos(rot), s = Math.sin(rot);
-  for (let i = 0; i < n; i++) {
-    const t = i / n * 6.283; let r = 1;
-    for (let k = 0; k < 6; k++) r += am[k] * Math.sin((k + 2) * t + ph[k]);
-    const x = rx * r * Math.cos(t), y = ry * r * Math.sin(t);
-    pts.push(cx + x * c - y * s, cy + x * s + y * c);
-  }
-  return pts;
-}
-function buildEarth(spec) {
-  let sd = spec.seed >>> 0;
-  const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
-  const E = { lands: [], clouds: [], waves: [] };
-  for (const [ad, d, rx, ry, o = {}] of spec.lands) {
-    const a = ad * Math.PI / 180, cx = Math.cos(a) * d, cy = -Math.sin(a) * d, rot = o.rot !== undefined ? o.rot : -a + Math.PI / 2;
-    const land = { pts: blobPts(cx, cy, rx, ry, rot, rnd, o.rough === undefined ? 0.55 : o.rough), cx, cy, rad: Math.max(rx, ry) * 1.9,
-                   patches: [], clumps: [], rivers: [], specks: [] };
-    E.lands.push(land);
-    const at = (u, v) => { const x = u * rx, y = v * ry, c = Math.cos(rot), s = Math.sin(rot); return [cx + x * c - y * s, cy + x * s + y * c]; };
-    const add = (kind, u, v, sx, sy, r) => {
-      const p = at(u, v), pr = rot + (rnd() - 0.5);
-      const q = { kind, c: p, sx: sx * rx, sy: sy * ry, rot: pr, pts: blobPts(p[0], p[1], sx * rx, sy * ry, pr, rnd, r) };
-      land.patches.push(q); return q;
-    };
-    const nF = o.forest === undefined ? Math.round(1 + rnd() * 2) : o.forest;
-    for (let i = 0; i < nF; i++) add('forest', (rnd() * 2 - 1) * 0.6, (rnd() * 2 - 1) * 0.55, 0.2 + rnd() * 0.25, 0.2 + rnd() * 0.25, 0.8);
-    if (o.desert) for (const sdp of o.desert) add('desert', sdp[0], sdp[1], 0.34 + rnd() * 0.12, 0.4 + rnd() * 0.15, 0.6);
-    if (o.dry) for (let i = 0; i < o.dry; i++) add('dry', (rnd() * 2 - 1) * 0.5, (rnd() * 2 - 1) * 0.45, 0.25 + rnd() * 0.1, 0.3, 0.6);
-    if (o.peaks) {
-      const u0 = o.pu === undefined ? (rnd() - 0.5) * 0.5 : o.pu, v0 = o.pv === undefined ? 0.3 : o.pv;
-      const h = add('high', u0, v0, 0.1 + o.peaks * 0.07, 0.2, 0.45);
-      for (let i = 0; i < o.peaks; i++) add('peak', u0 + (i - (o.peaks - 1) / 2) * 0.13, v0 + (rnd() - 0.5) * 0.12, 0.05, 0.07, 0.22);
-      for (let k = 0; k < 2; k++) {
-        const dir = rnd() * 6.283, len = (0.5 + rnd() * 0.5) * Math.max(rx, ry), w = rnd() * 6, pts = [];
-        for (let i = 0; i <= 24; i++) {
-          const t = i / 24, off = Math.sin(t * 9 + w) * 0.018 * (1 - t * 0.3);
-          pts.push(h.c[0] + Math.cos(dir) * len * t - Math.sin(dir) * off, h.c[1] + Math.sin(dir) * len * t + Math.cos(dir) * off);
-        }
-        land.rivers.push(pts);
+// Earth is a flat two-colour globe with the real continents, seen from above the Atlantic and
+// rolled a little so that land (Greenland and Arctic Canada) sits under the launch pad at the top.
+// Real coastlines as [longitude, latitude, ...] rings, coarse on purpose. Antarctica is left out,
+// which keeps the bottom of the rim open sea for splashdowns.
+const GLOBE_LAND = [
+ // North and Central America
+ [-168,66,-162,70,-156,71,-141,70,-128,70,-115,68,-108,68,-96,68,-94,72,-88,68,-82,69,-81,64,-87,64,-93,61,-94,58,-88,56,-82,55,-82,52,-79,51,-79,55,-77,57,-78,62,-72,62,-68,58,-64,60,-61,56,-56,52,-60,50,-66,50,-70,47,-65,48,-64,46,-60,46,-66,44,-70,43,-70,41.5,-74,40.5,-75,38,-76,35,-81,31.5,-80,27,-80.5,25,-82,27,-83,30,-85,29.5,-89,30,-90,29,-94,29.5,-97,27.5,-97.5,22,-95,18.5,-91,18.5,-90,21,-87,21.5,-88,16,-84,15.5,-83.5,11,-82,9,-79,9.5,-77,8,-78,7,-80,7.5,-83,8.5,-85.5,10,-87.5,13,-91,14,-94,16,-97,15.8,-102,18,-105.5,20,-105.5,23,-109,26,-112,29,-113,31.5,-114.5,31,-112.5,28,-110.3,24.3,-109.7,23,-112,25,-115,29,-117,32.5,-120.5,34.5,-122,37,-124,40,-124,46,-123,48.5,-127,50.5,-130,54,-134,57.5,-138,59.5,-145,60.5,-151,59.5,-153,57.5,-158,57,-164,54.5,-158,58.5,-162,59,-165,61,-165,64,-161,64.5],
+ [-80,73,-72,71,-66,68,-62,66,-65,62,-72,63.5,-78,65,-85,70,-88,73],            // Baffin
+ [-117,71,-108,73,-102,71,-106,69,-114,69],                                      // Victoria
+ [-90,77,-78,83,-64,82,-72,78,-82,76.5],                                         // Ellesmere
+ [-96,75,-84,75.5,-82,74.3,-92,74.3], [-125,72,-121,74.3,-116,73,-121,71.2],
+ [-59,47.5,-56,51.5,-53,47,-56,46.8],                                            // Newfoundland
+ [-73,78,-62,82,-45,83.5,-25,83,-18,80,-20,75,-22,70,-27,68,-34,66,-40,65,-43,60,-48,61,-52,65,-54,69,-56,73,-60,76,-68,76.5], // Greenland
+ [-24,65.5,-22,66.3,-16,66.4,-13.5,65,-18,63.4,-22,63.8],                        // Iceland
+ [-85,22,-82,23.2,-78,22.3,-74.2,20.2,-77.5,19.9,-79,21.5,-82.5,22.2], [-74.4,19.8,-70,19.9,-68.4,18.6,-71.5,17.7,-74.4,18.4], [-78.3,18.4,-76.2,18.1,-77.5,17.8],
+ // South America
+ [-77,8,-75,11,-72,12.3,-71.5,10,-68,11,-64,10.5,-61.5,10.5,-60,8.5,-57,6,-52,4.5,-50,1,-48,-1,-44,-2.5,-40,-3,-37,-5,-35,-7,-35.5,-10,-38.5,-13.5,-39,-18,-41,-22,-45,-23.8,-48.5,-26,-48.7,-28.5,-51,-31,-53.5,-34,-56.5,-34.8,-58.5,-34,-57,-36.5,-58,-38.5,-62,-39,-62.5,-41,-65,-41,-63.7,-42.5,-65.5,-45,-67.5,-46.5,-65.8,-48,-69,-51,-68.5,-52.5,-65.5,-54.8,-69,-55.3,-73,-53.5,-75,-50,-74.5,-46,-73,-42,-73.5,-37,-71.5,-31,-71,-25,-70.3,-18.5,-73,-16.5,-76.3,-14,-78,-10,-80,-6,-81,-4.5,-80,-2.5,-80.7,-1,-80,1,-78.5,2,-77.3,4,-77.5,7],
+ // Europe and the part of Asia in view
+ [-9,37,-9.5,43,-2,43.5,-1.5,46,-4.5,48.5,-1.5,48.7,2,51,4,52,7,53.5,8.5,54,8.3,57,10.5,57.5,10,54.5,12,54,14,54,19,54.5,21,55.5,21.5,57.5,24,57.5,23.5,59.3,28,59.6,30,60,26,60.5,22.5,60,21.3,61,21.5,63,25,65,24,65.8,21.5,64.5,17.5,62,17.2,61,18.5,60,16.5,57,14.5,56,12.8,55.5,11.5,58,10.5,59.3,8,58,5.5,59,5,62,8.5,63.5,12,65.5,14.5,68,19,70,25,71,31,70,41,67,41,66.3,34,66.5,33,65,37,64,40,64.7,44,66.5,44,68.3,54,68.5,60,69,68,69,70,73,80,73,100,77,110,60,90,30,75,25,66,25,61,25.2,57,27,56.4,27,54,26.6,51,28,50,30,48.5,30,48,29.5,50,26.5,51.5,25,54,24,56.3,26,56.6,24.5,59.8,22.5,58,20,55,17,52,16,45,12.7,43.3,12.7,42.5,15,40,19,39,21.5,37,25,35,28,34.8,29.5,34.3,27.8,33.2,28.6,32.6,30,32.5,31.2,34.3,31.3,35.5,33.5,36,36,36,36.8,32,36.2,30.5,36.3,27.5,36.8,26.5,38.5,26.3,40,26,40.8,24,40.8,23.8,40,22.8,40.4,23.2,39,24,38,23,36.5,21.7,36.8,21,39,19.5,40.5,19.5,42,16,43.5,13.8,45.5,12.3,45.3,12.5,44,14,42.3,16,41.8,18.5,40.2,17,40.4,16.6,38.9,15.7,38,16,39.5,15.3,40.2,13.5,41.2,12.2,41.8,10.5,43,8.8,44.4,7.5,43.8,4.8,43.4,3.2,43.2,3.2,41.8,0.8,41,-0.3,39.5,0,38.7,-0.7,37.7,-2,36.8,-4.5,36.7,-5.5,36,-6.3,36.6,-7.4,37.2],
+ [-5.5,50,-3,50.6,1.3,51.2,1.7,52.7,0.2,53,-0.2,54.2,-1.6,55.5,-2,57.5,-4,57.7,-3,58.6,-5,58.6,-6.2,57,-5,55.5,-3.2,54.9,-3,53.3,-4.5,53.3,-4.2,52.5,-5.2,51.8,-3.2,51.4,-4.5,51], // Britain
+ [-10,51.8,-6.2,52.2,-6,54,-5.6,54.8,-7.5,55.3,-10,54,-9.2,53],                 // Ireland
+ [12.5,38,15.5,38.2,15.1,36.7,12.6,37.5], [8.2,41,9.7,41,9.6,39.2,8.5,39], [8.6,42.7,9.5,43,9.4,41.5,8.8,41.6], [23.6,35.5,26.2,35.2,24.5,35], [32.4,35,34.5,35.6,33.5,34.7],
+ [11,79,20,80.5,27,80,18,77],                                                    // Svalbard
+ // Africa
+ [-6,35.8,-2,35.2,3,36.8,9.8,37.3,11,36.8,10,34.2,11.2,33.3,15.3,32.3,19.8,30.4,20,32.5,23,32.6,25.5,31.6,29,30.9,32.5,31.2,32.6,30,33.8,27,35.5,24,37.2,21,37.5,18.5,39.5,15.5,43,12.5,43.5,11.3,47,11.2,51.2,11.8,50.5,9,48,5,45,2,42,-1,39.5,-4.5,38.9,-6.5,39.5,-9,40.5,-11,40.6,-15,37,-17.5,35,-20,35.5,-24,32.8,-26,32.5,-28.5,30.5,-30.8,28,-33,25.5,-34,22,-34.2,20,-34.8,18.4,-34,18,-32,16.5,-28.5,15,-26,14.5,-22,12,-17.5,13.5,-12,13,-9,12.2,-6,9.5,-2,9.3,1,9.6,3.5,8.6,4.6,6,4.3,4.5,6.2,1,5.8,-2,4.8,-4.5,5.2,-7.5,4.4,-9.5,6,-12,7.6,-13.5,9.7,-15,11,-16.7,12.5,-17.5,14.7,-16.5,16.5,-16.2,19.5,-17,21,-16,23.5,-14.5,26,-13,27.7,-11,28.8,-9.8,30,-9.6,32,-7,33.8],
+ [49.3,-12,50.5,-15.5,48,-22,47,-25,44.3,-25,43.3,-22,44.5,-16.5,47,-14.5],      // Madagascar
+];
+const GLOBE_WATER = [   // seas painted back over the land
+ [28,41.5,28,43.5,29.8,45.3,30.8,46.5,33,46,33.6,44.4,35.4,45,36.5,45.3,38.5,47.2,39,45.5,37.3,44.7,39.5,43.5,41.6,41.6,38,41,35,42,32,41.8,30,41.2], // Black Sea
+];
+// Looking at the globe from above (lat0, lon0). Returns rings on a disc of radius 1, y down the
+// screen. Points round the back are pushed just outside the rim, in the direction they lie.
+function projectGlobe(rings, lat0, lon0, roll) {
+  const cr = Math.cos((roll || 0) * Math.PI / 180), sr = Math.sin((roll || 0) * Math.PI / 180);
+  const d = Math.PI / 180, s0 = Math.sin(lat0 * d), c0 = Math.cos(lat0 * d);
+  return rings.map(r => { const o = [];
+    for (let i = 0; i < r.length; i += 2) {
+      const la = r[i + 1] * d, dl = (r[i] - lon0) * d, cl = Math.cos(la), sl = Math.sin(la);
+      let x = cl * Math.sin(dl), y = c0 * sl - s0 * cl * Math.cos(dl); const z = s0 * sl + c0 * cl * Math.cos(dl);
+      if (z < 0.2) {   // near the edge or round the back: ease out past the rim, so coasts meet it without a kink
+        const r = Math.hypot(x, y) || 1, k = (r + (1.04 - r) * Math.min(1, (0.2 - z) / 0.2)) / r; x *= k; y *= k;
       }
+      o.push(x * cr + y * sr, -(y * cr - x * sr));   // roll > 0 turns the globe clockwise
     }
-    if (o.lake) add('lake', o.lu === undefined ? (rnd() - 0.5) * 0.5 : o.lu, o.lv === undefined ? 0.2 : o.lv, 0.09, 0.1, 0.5);
-    const nC = Math.round(rx * ry * 260);
-    for (let i = 0; i < nC; i++) {
-      const t = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.9, p = at(Math.cos(t) * r, Math.sin(t) * r), sz = 0.012 + rnd() * 0.022;
-      land.clumps.push({ x: p[0], y: p[1], pts: blobPts(p[0], p[1], sz * (1 + rnd()), sz, rnd() * 3, rnd, 0.5), c: rnd() < 0.5 ? '#2a6a3a' : '#4d9a52' });
+    return o; });
+}
+function ringPath(x, rings, ox, oy, k) {
+  x.beginPath();
+  for (const p of rings) { x.moveTo(ox + p[0] * k, oy + p[1] * k); for (let i = 2; i < p.length; i += 2) x.lineTo(ox + p[i] * k, oy + p[i + 1] * k); x.closePath(); }
+}
+function inRings(rings, x, y) {
+  for (const p of rings) { let c = false; const n = p.length;
+    for (let k = 0, j = n - 2; k < n; j = k, k += 2) if ((p[k + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[k]) * (y - p[k + 1]) / (p[j + 1] - p[k + 1]) + p[k]) c = !c;
+    if (c) return true; }
+  return false;
+}
+// Round off corners: each pass cuts every corner at a quarter and three quarters along its edges
+// (Chaikin's method), so a few passes turn the jagged outline into smooth curves.
+function roundRing(r, passes) {
+  for (let k = 0; k < passes; k++) {
+    const o = [], n = r.length;
+    for (let i = 0; i < n; i += 2) {
+      const j = (i + 2) % n, x0 = r[i], y0 = r[i + 1], x1 = r[j], y1 = r[j + 1];
+      o.push(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1, 0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1);
     }
-    const nS = Math.round(rx * ry * 1500);
-    for (let i = 0; i < nS; i++) { const t = rnd() * 6.283, r = Math.sqrt(rnd()), p = at(Math.cos(t) * r, Math.sin(t) * r); land.specks.push(p[0], p[1], rnd() < 0.5 ? 1 : 0); }
+    r = o;
   }
-  for (let i = 0; i < 9; i++) {
-    const t = rnd() * 6.283, r = 0.15 + rnd() * 0.6, parts = [];
-    for (let j = 0; j < 9; j++) parts.push([(rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.05, 0.018 + rnd() * 0.028]);
-    E.clouds.push({ x: Math.cos(t) * r, y: Math.sin(t) * r, rot: t + 1.57 + (rnd() - 0.5), parts });
-  }
-  for (let i = 0; i < 110; i++) { const t = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.97; E.waves.push([Math.cos(t) * r, Math.sin(t) * r, 0.012 + rnd() * 0.02]); }
-  return E;
+  return r;
 }
-const EARTH = buildEarth(EARTH_SPEC);
-// A closed curve through a ring of points (x, y pairs on the unit disc), drawn at ox, oy with scale k.
-function smoothRing(p, ox, oy, k) {
-  const n = p.length;
-  ctx.moveTo(ox + (p[n - 2] + p[0]) / 2 * k, oy + (p[n - 1] + p[1]) / 2 * k);
-  for (let i = 0; i < n; i += 2) {
-    const j = (i + 2) % n;
-    ctx.quadraticCurveTo(ox + p[i] * k, oy + p[i + 1] * k, ox + (p[i] + p[j]) / 2 * k, oy + (p[i + 1] + p[j + 1]) / 2 * k);
-  }
-  ctx.closePath();
-}
+const EARTH_LAND = projectGlobe(GLOBE_LAND.map(r => roundRing(r, 3)), 8, -48, 27);
+const EARTH_SEAS = projectGlobe(GLOBE_WATER.map(r => roundRing(r, 3)), 8, -48, 27);
 // Which parts of the rim are land: worked out once from the coastlines, in half-degree steps.
 const RIM_LAND = [];
-for (let i = 0; i < 720; i++) {
-  const a = i / 720 * 2 * Math.PI, x = Math.cos(a) * 0.998, y = -Math.sin(a) * 0.998;
-  let inside = false;
-  for (const l of EARTH.lands) {
-    const p = l.pts, n = p.length; let c = false;
-    for (let k = 0, j = n - 2; k < n; j = k, k += 2) {
-      if ((p[k + 1] > y) !== (p[j + 1] > y) && x < (p[j] - p[k]) * (y - p[k + 1]) / (p[j + 1] - p[k + 1]) + p[k]) c = !c;
-    }
-    if (c) { inside = true; break; }
-  }
-  RIM_LAND.push(inside);
-}
+for (let i = 0; i < 720; i++) { const a = i / 720 * 2 * Math.PI; RIM_LAND.push(inRings(EARTH_LAND, Math.cos(a) * 0.998, -Math.sin(a) * 0.998)); }
 function isLand(a) {
   const i = Math.round(a / (2 * Math.PI) * 720);
   return RIM_LAND[((i % 720) + 720) % 720];
 }
-const EARTH_COL = { forest: '#2f7440', desert: '#cdb878', dry: '#8fae5a', peak: '#eef2f5', high: '#8f9a80', lake: '#2a72bd' };
 function drawEarth(ex, ey, Rs) {
-  const far = Math.hypot(W, H) / 2;                                   // skip what is off screen
-  const seen = (x, y, rad) => Math.hypot(ex + x * Rs - W / 2, ey + y * Rs - H / 2) < far + rad * Rs;
-  const lands = () => { ctx.beginPath(); for (const l of EARTH.lands) smoothRing(l.pts, ex, ey, Rs); };
   ctx.save();
   ctx.beginPath(); ctx.arc(ex, ey, Rs, 0, 2 * Math.PI);
-  const og = ctx.createRadialGradient(ex, ey, Rs * 0.1, ex, ey, Rs);
-  og.addColorStop(0, '#1a5296'); og.addColorStop(1, WATER);
-  ctx.fillStyle = og; ctx.fill(); ctx.clip();
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  // Shallow water around the coasts, wave ticks, then a sand line and the land itself.
-  lands(); ctx.strokeStyle = 'rgba(70,140,210,.55)'; ctx.lineWidth = Rs * 0.12; ctx.stroke();
-  if (Rs > 150) {
-    ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = Math.max(1, Math.min(2.5, Rs * 0.006));
-    for (const w of EARTH.waves) {
-      if (!seen(w[0], w[1], w[2])) continue;
-      ctx.beginPath(); ctx.moveTo(ex + (w[0] - w[2]) * Rs, ey + w[1] * Rs);
-      ctx.quadraticCurveTo(ex + w[0] * Rs, ey + (w[1] - w[2] * 0.5) * Rs, ex + (w[0] + w[2]) * Rs, ey + w[1] * Rs); ctx.stroke();
-    }
-  }
-  lands(); ctx.strokeStyle = '#5aa6e0'; ctx.lineWidth = Rs * 0.045; ctx.stroke();
-  lands(); ctx.strokeStyle = '#e2d59a'; ctx.lineWidth = Rs * 0.016; ctx.stroke();
-  lands(); ctx.fillStyle = '#3d8b4a'; ctx.fill();
-  for (const l of EARTH.lands) {
-    if (!seen(l.cx, l.cy, l.rad)) continue;
-    ctx.save(); ctx.beginPath(); smoothRing(l.pts, ex, ey, Rs); ctx.clip();
-    const fill = kind => {
-      for (const p of l.patches) if (p.kind === kind) {
-        ctx.beginPath(); smoothRing(p.pts, ex, ey, Rs); ctx.fillStyle = EARTH_COL[kind]; ctx.fill();
-        if (kind === 'desert' && Rs > 100) {
-          // dune lines
-          ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(160,135,70,.45)'; ctx.lineWidth = Math.max(1, Math.min(3, Rs * 0.006));
-          const c = Math.cos(p.rot), s = Math.sin(p.rot);
-          for (let i = -4; i <= 4; i++) {
-            const ox = -s * i * p.sy * 0.28, oy = c * i * p.sy * 0.28;
-            ctx.beginPath();
-            for (let j = -10; j <= 10; j++) {
-              const t = j / 10 * p.sx * 1.3, wv = Math.sin(j * 0.9 + i) * p.sy * 0.06;
-              const px = ex + (p.c[0] + ox + c * t - s * wv) * Rs, py = ey + (p.c[1] + oy + s * t + c * wv) * Rs;
-              if (j === -10) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-        if (kind === 'high') { ctx.strokeStyle = 'rgba(60,70,55,.35)'; ctx.lineWidth = Math.max(1, Math.min(4, Rs * 0.01)); ctx.stroke(); }
-      }
-    };
-    fill('dry'); fill('forest');
-    if (Rs > 60) for (const c of l.clumps) if (seen(c.x, c.y, 0.07)) { ctx.beginPath(); smoothRing(c.pts, ex, ey, Rs); ctx.fillStyle = c.c; ctx.fill(); }
-    if (Rs > 200) {
-      const z = Math.max(1, Math.min(4, Rs * 0.008)), sp = l.specks;
-      for (let i = 0; i < sp.length; i += 3) if (seen(sp[i], sp[i + 1], 0)) {
-        ctx.fillStyle = sp[i + 2] ? 'rgba(20,60,30,.22)' : 'rgba(190,220,150,.22)'; ctx.fillRect(ex + sp[i] * Rs, ey + sp[i + 1] * Rs, z, z);
-      }
-    }
-    fill('desert');
-    ctx.strokeStyle = '#3f86d0'; ctx.lineWidth = Math.max(1, Rs * 0.008);
-    for (const rv of l.rivers) { ctx.beginPath(); ctx.moveTo(ex + rv[0] * Rs, ey + rv[1] * Rs); for (let i = 2; i < rv.length; i += 2) ctx.lineTo(ex + rv[i] * Rs, ey + rv[i + 1] * Rs); ctx.stroke(); }
-    fill('lake'); fill('high'); fill('peak');
-    ctx.restore();
-  }
-  // Clouds (with shadows) show from far away and thin out as the view moves in close.
-  const cloudA = Math.max(0, Math.min(1, (900 - Rs) / 500));
-  if (cloudA > 0) for (let pass = 0; pass < 2; pass++) for (const c of EARTH.clouds) {
-    ctx.save(); ctx.translate(ex + (c.x + (pass ? 0 : 0.018)) * Rs, ey + (c.y + (pass ? 0 : 0.022)) * Rs); ctx.rotate(c.rot);
-    ctx.fillStyle = pass ? 'rgba(255,255,255,' + (0.6 * cloudA).toFixed(3) + ')' : 'rgba(0,10,40,' + (0.16 * cloudA).toFixed(3) + ')';
-    for (const q of c.parts) { ctx.beginPath(); ctx.ellipse(q[0] * Rs, q[1] * Rs, q[2] * Rs * 1.3, q[2] * Rs * 0.8, 0, 0, 2 * Math.PI); ctx.fill(); }
-    ctx.restore();
-  }
-  // A lit side and a darker side, and a bright line of air at the rim.
-  const sh = ctx.createRadialGradient(ex - Rs * 0.25, ey - Rs * 0.3, Rs * 0.2, ex, ey, Rs * 1.05);
-  sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(0.5, 'rgba(0,0,30,0)'); sh.addColorStop(1, 'rgba(0,0,40,' + SHADE + ')');
-  ctx.fillStyle = sh; ctx.fillRect(ex - Rs, ey - Rs, 2 * Rs, 2 * Rs);
-  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  ctx.fillStyle = WATER; ctx.fill(); ctx.clip();
+  ringPath(ctx, EARTH_LAND, ex, ey, Rs); ctx.fillStyle = LAND; ctx.fill();
+  ringPath(ctx, EARTH_SEAS, ex, ey, Rs); ctx.fillStyle = WATER; ctx.fill();
   ctx.restore();
 }
-const SHADE = 0.3;
-// The colour of the sea at the rim at angle a, with the dark-side shading above taken into account.
-function waterAt(a) {
-  const x = Math.cos(a), y = -Math.sin(a), d = Math.hypot(x + 0.25, y + 0.3);
-  // the shading gradient runs between two circles; close enough to treat it as growing with d
-  const t = Math.max(0, Math.min(1, (d - 0.2) / 0.95)), k = t > 0.5 ? (t - 0.5) * 2 * SHADE : 0;
-  return 'rgb(' + Math.round(42 * (1 - k)) + ',' + Math.round(114 * (1 - k)) + ',' + Math.round(189 * (1 - k) + 40 * k) + ')';
-}
+const waterAt = () => WATER;
 const features = [];
 while (features.length < 46) {
   const a = rnd() * 2 * Math.PI;
@@ -911,7 +810,7 @@ function update(dt) {
 }
 
 // ---------- drawing ----------
-const WATER = '#2a72bd';
+const WATER = '#2a62a4', LAND = '#6aa84f';
 const SX = x => W / 2 + (x - cam.x) * cam.s;
 const SY = y => H / 2 - (y - cam.y) * cam.s;
 
