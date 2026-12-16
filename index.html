@@ -88,14 +88,14 @@
 // PHYSICS-BEGIN
 // World units are metres, y is up, Earth's centre is the origin.
 const R = 1000;                      // Earth radius
-const ATMO = 250;                    // atmosphere thickness
+const ATMO = 375;                    // atmosphere thickness
 const G0 = 9.81;                     // surface gravity
 const MU = G0 * R * R;               // gravitational parameter, so g = MU / r^2
 const SCALE_H = ATMO / 5;            // air density falls by e every SCALE_H metres
 const RHO_TOP = Math.exp(-ATMO / SCALE_H);
 // Drag strength, set by the speed at which drag equals weight at sea level.
 const DRAG_STACK = G0 / (60 * 60);   // rocket stages: terminal velocity 60 m/s
-const DRAG_CAPSULE = G0 / (14 * 14); // blunt capsule: 14 m/s
+const DRAG_CAPSULE = G0 / (17 * 17); // blunt capsule: 17 m/s
 const DRAG_CHUTE = G0 / (5 * 5);     // capsule under parachute: 5 m/s
 
 // The Moon keeps its real proportions (27% of Earth's radius, 1/6 of its surface gravity)
@@ -117,6 +117,7 @@ const HEAT_Q0 = 35000;      // heating (density * v^3) below this does no harm
 const HEAT_STACK = 1 / 60000;    // how fast bare stages heat up
 const HEAT_CAPSULE = 1 / 200000; // the capsule's heat shield takes far more
 const HEAT_COOL = 0.3;      // cooling per second
+const GLOW_V0 = 45, GLOW_V1 = 100; // m/s: the reentry glow starts at the first and is full at the second
 
 // Each tank: engine acceleration (m/s^2) and total speed change it can deliver (m/s).
 const TANKS = [
@@ -299,7 +300,7 @@ let moonLanded = false, dockArmed = false, done = false;
 const input = { left: false, right: false, thrust: false };
 const WARPS = [1, 2, 5, 10, 25, 50, 100];
 let simT = 0, frameNo = 0, warpIdx = 0;
-let pred = null, csmPred = null, heat = 0, dragAcc = 0, burning = false, hasThrusted = false;
+let pred = null, csmPred = null, heat = 0, wind = 0, dragAcc = 0, burning = false, hasThrusted = false;
 let flashText = '', flashUntil = 0;
 const particles = [];
 // In free mode fx, fy are measured from the focus body, so the view rides along with it.
@@ -377,7 +378,7 @@ function plantFlag() {
 
 // The stage button: drop the spent part, or undock the lander, depending on where we are.
 function doStage() {
-  if (ship.dead || done) return;
+  if (ship.dead || done || eva || dock) return;
   const c = ship.cfg, len = CONFIGS[c].len, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
   if (ship.landed && c !== 4 && CONFIGS[c].action) { flash('Lift off first.'); return; }
   const drop = (kind, partLen, next) => {
@@ -392,8 +393,9 @@ function doStage() {
   else if (c === 2) drop('S3', 11, 3);
   else if (c === 3) {
     // The lander rides nose-to-nose on the command module, so it leaves flipped around.
-    csm = { x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx - ax * 0.5, vy: ship.vy - ay * 0.5, ang: ship.ang };
-    ship.x += ax * 6.5; ship.y += ay * 6.5; ship.vx += ax * 0.5; ship.vy += ay * 0.5;
+    // Neither craft gets a push, so the path you set up is the path you keep.
+    csm = { x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx, vy: ship.vy, ang: ship.ang };
+    ship.x += ax * 6.5; ship.y += ay * 6.5;
     ship.ang += Math.PI; ship.cfg = 4; dockArmed = false; csmPred = null;
     flash('Lander undocked. The command module waits in orbit.');
   }
@@ -578,11 +580,12 @@ function touchdown(body) {
 }
 
 function update(dt) {
-  const turn = ship.dead || dock ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const locked = !!(eva || dock);   // the Moon walk and the docking play out untouched
+  const turn = ship.dead || locked ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
   ship.ang += turn * 2.6 * dt;
   let half = shipHalf();
   const tank = CONFIGS[ship.cfg].tank;
-  burning = !ship.dead && !done && !dock && input.thrust && tank >= 0 && fuel[tank] > 0;
+  burning = !ship.dead && !done && !locked && input.thrust && tank >= 0 && fuel[tank] > 0;
   if (burning) { hasThrusted = true; if (warpIdx) setWarp(0); }
 
   // Flying through air is over in a blink at high warp, so cap it at 10x there.
@@ -637,9 +640,14 @@ function update(dt) {
 
     // Heating goes with density * v^3. It builds up, and too much destroys the craft.
     // The capsule's extra drag slows it high up in thin air, so its heating is scaled up to keep reentry fiery.
-    const q = rho * v * v * v * (ship.cfg === 7 ? 3 : 1);
-    heat = Math.max(0, Math.min(1, (q * (ship.cfg === 7 ? 4 / 3 : 1) - HEAT_Q0) / 165000));
+    const q = rho * v * v * v * (ship.cfg === 7 ? 2.5 : 1);
+    heat = Math.max(0, Math.min(1, (q * (ship.cfg === 7 ? 1.6 : 1) - HEAT_Q0) / 165000));
     dragAcc = shipK() * rho * v * v;
+    // What you see goes by speed: coming down fast through any air glows and burns, and once
+    // that has faded a light wind shows until the craft is slow. Climbing out does not glow.
+    const vr = (ship.vx * ship.x + ship.vy * ship.y) / r, c01 = x => Math.max(0, Math.min(1, x));
+    heat = Math.max(heat, c01((v - GLOW_V0) / (GLOW_V1 - GLOW_V0)) * c01(rho / 0.01) * c01(1 - vr / 8));
+    wind = 0.7 * c01(rho / 0.03) * c01((v - 12) / 45) * (1 - heat);
     ship.heatH += (Math.max(0, q - HEAT_Q0) * (ship.cfg === 7 ? HEAT_CAPSULE : HEAT_STACK) - HEAT_COOL * ship.heatH) * total;
     if (ship.heatH < 0) ship.heatH = 0;
     if (ship.heatH >= 1) { ship.heatH = 1; die('Burned up in the atmosphere', true); }
@@ -690,7 +698,7 @@ function update(dt) {
       else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(); }
     }
   } else {
-    heat = 0; dragAcc = 0;
+    heat = 0; wind = 0; dragAcc = 0;
   }
 
   // Sparks shed from the plasma are left behind in the (still) air.
@@ -714,7 +722,9 @@ function update(dt) {
   half = shipHalf();
   frameNo++;
   if (ship.dead || ship.landed) pred = null;
-  else if (!pred || frameNo % 2 === 0) { setBody(shipK(), half); pred = predict(ship, simT); }
+  // The command module's path is drawn as the capsule will fly it (the capsule has far more
+  // drag), so releasing the capsule does not move where the path comes down.
+  else if (!pred || frameNo % 2 === 0) { setBody(ship.cfg === 6 ? DRAG_CAPSULE : shipK(), half); pred = predict(ship, simT); }
   if (csm && (!csmPred || frameNo % 10 === 0)) { setBody(DRAG_STACK, 6.5); csmPred = predict(csm, simT); }
 
   // Camera: locked on the craft, or wherever the player dragged it. Zoom is manual.
@@ -1140,7 +1150,7 @@ function draw() {
     ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), Math.max(1, p.size * t * Math.max(s, 0.5)), 0, 2 * Math.PI); ctx.fill();
   }
   // Air effects are drawn in a frame whose +x axis points along the velocity.
-  const dragLevel = Math.min(1, dragAcc / 10);
+  const dragLevel = wind;
   if (!ship.dead && speed > 1 && (dragLevel > 0.02 || heat > 0)) {
     ctx.save();
     ctx.translate(shx, shy); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(fx, fx);
