@@ -63,6 +63,7 @@
   <h1>Rocket Game</h1>
   <p>Choose a mission</p>
   <div class="card" data-mode="apollo"><b>Apollo</b><span>Fly a Saturn V to the Moon, land, and bring the crew home. Fuel is tight.</span></div>
+  <div class="card" data-mode="return"><b>Return from the Moon</b><span>Start in the lander on the Moon, with the command module in low orbit. The second half of Apollo.</span></div>
   <div class="card" data-mode="sandbox"><b>Sandbox</b><span>The same rocket with endless fuel. Crashes and heat can't destroy it.</span></div>
 </div>
 <div id="top">
@@ -77,6 +78,7 @@
     <div class="btn" id="reset">Reset</div>
     <div class="btn" id="menuBtn">Menu</div>
   </div>
+  <div class="btn" id="recenter" style="display:none">Recenter</div>
 </div>
 <div class="btn" id="left" aria-label="Rotate left">&#9664;</div>
 <div class="btn" id="right" aria-label="Rotate right">&#9654;</div>
@@ -305,12 +307,13 @@ let flashText = '', flashUntil = 0;
 const particles = [];
 // In free mode fx, fy are measured from the focus body, so the view rides along with it.
 // rot turns the view so the ground is at the bottom while the craft is close to it.
-const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0, rot: 0, ground: false };
+// In follow mode ox, oy is how far the player has dragged the view off the craft.
+const cam = { x: 0, y: 0, s: 1, zoom: 1, free: false, fx: 0, fy: 0, ox: 0, oy: 0, rot: 0, ground: false };
 let focus = 'earth';
 let mode = 'apollo', menuOpen = true;   // mode: 'apollo' (the full mission) or 'sandbox' (no fuel limit, no dying)
 let eva = null;                         // the Moon-walk animation, while it plays
 let dock = null, splash = null;         // the docking and splashdown scenes, while they play
-let zoomBack = 0;                       // zoom to ease back to once the Moon walk is over
+let zoomBack = 0;                       // zoom to ease back to once the docking is over
 
 const shipHalf = () => CONFIGS[ship.cfg].len / 2;
 const shipK = () => ship.cfg === 7 ? (ship.chute === 1 ? DRAG_CHUTE : DRAG_CAPSULE) : DRAG_STACK;
@@ -328,20 +331,31 @@ function setWarp(i) {
   warpIdx = Math.max(0, Math.min(WARPS.length - 1, i));
   document.getElementById('warpLabel').innerHTML = WARPS[warpIdx] + '&times;';
 }
+// Where the focus is: Earth's centre, the Moon's, or the waiting command module.
+function focusAt() {
+  moonPos(simT);
+  if (focus === 'csm' && csm) return { x: csm.x, y: csm.y };
+  return focus === 'earth' ? { x: 0, y: 0 } : { x: MX, y: MY };
+}
 function setCamFree(free) {
   cam.free = free;
-  moonPos(simT);
-  if (free) { cam.fx = ship.x - (focus === 'moon' ? MX : 0); cam.fy = ship.y - (focus === 'moon' ? MY : 0); }
+  if (free) { const o = focusAt(); cam.fx = ship.x + cam.ox - o.x; cam.fy = ship.y + cam.oy - o.y; }
+  cam.ox = cam.oy = 0;
   document.getElementById('cam').textContent = free ? 'Cam: Free' : 'Cam: Follow';
 }
-// Focus picks the body the path is drawn relative to, and the body the free camera rides with.
+function recenter() { if (cam.free) setCamFree(false); cam.ox = cam.oy = 0; }
+// Focus picks the body the path is drawn relative to, and what the free camera rides with.
+// The command module counts as the Moon for paths, but choosing it puts the camera on it.
+const FOCUS_NAME = { earth: 'Focus: Earth', moon: 'Focus: Moon', csm: 'Focus: Module' };
 function setFocus(f) {
-  moonPos(simT);
-  if (f !== focus) { const k = f === 'moon' ? -1 : 1; cam.fx += k * MX; cam.fy += k * MY; } // keep the view where it is
-  focus = f;
-  document.getElementById('focus').textContent = f === 'moon' ? 'Focus: Moon' : 'Focus: Earth';
+  if (f === 'csm' && !csm) f = 'moon';
+  const a = focusAt(); focus = f; const b = focusAt();
+  cam.fx += a.x - b.x; cam.fy += a.y - b.y;   // keep the view where it is
+  if (f === 'csm') { if (!cam.free) setCamFree(true); cam.fx = cam.fy = 0; }
+  document.getElementById('focus').textContent = FOCUS_NAME[f];
 }
-const toggleFocus = () => setFocus(focus === 'moon' ? 'earth' : 'moon');
+const toggleFocus = () => setFocus(focus === 'earth' ? 'moon' : focus === 'moon' && csm ? 'csm' : 'earth');
+const pathRel = () => focus !== 'earth';   // draw paths as seen from the Moon
 function flash(text) { flashText = text; flashUntil = performance.now() + 3500; }
 
 function die(reason, boom) {
@@ -428,6 +442,8 @@ tap('warpUp', () => setWarp(warpIdx + 1));
 tap('warpDown', () => setWarp(warpIdx - 1));
 tap('cam', () => setCamFree(!cam.free));
 tap('focus', toggleFocus);
+tap('recenter', recenter);
+const recBtn = { el: document.getElementById('recenter'), shown: false };
 tap('reset', reset);
 function setMenu(open) {
   menuOpen = open;
@@ -436,7 +452,22 @@ function setMenu(open) {
 }
 tap('menuBtn', () => setMenu(true));
 for (const card of document.querySelectorAll('.card')) {
-  card.addEventListener('click', () => { mode = card.dataset.mode; reset(); setMenu(false); });
+  card.addEventListener('click', () => {
+    const m = card.dataset.mode;
+    mode = m === 'return' ? 'apollo' : m; reset(); if (m === 'return') startOnMoon(); setMenu(false);
+  });
+}
+// The second half of Apollo: the lander sits just above the Moon (it settles and the Moon walk
+// plays), and the command module circles 112 m up, a little behind, so it comes round overhead.
+function startOnMoon() {
+  moonPos(simT);
+  const a = Math.PI / 2, mvx = -MOON_W * MY, mvy = MOON_W * MX;
+  const h = MOON_R + CONFIGS[4].len / 2 + 0.2;
+  Object.assign(ship, { cfg: 4, landed: null, x: MX + Math.cos(a) * h, y: MY + Math.sin(a) * h, vx: mvx, vy: mvy, ang: a });
+  const ca = a - 0.35, rm = MOON_R + 112, vc = Math.sqrt(MU_M / rm);
+  csm = { x: MX + Math.cos(ca) * rm, y: MY + Math.sin(ca) * rm, vx: mvx - Math.sin(ca) * vc, vy: mvy + Math.cos(ca) * vc, ang: ca + Math.PI / 2 };
+  for (let i = 0; i < 3; i++) fuel[i] = 0;   // the Saturn V stages are long gone
+  setFocus('moon');
 }
 tap('stage', doStage);
 tap('chute', doChute);
@@ -452,12 +483,14 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'p' || e.key === 'P') doChute();
   else if (e.key === 'f' || e.key === 'F') setCamFree(!cam.free);
   else if (e.key === 'm' || e.key === 'M') toggleFocus();
+  else if (e.key === 'c' || e.key === 'C') recenter();
   else if (e.key === 'r' || e.key === 'R') reset();
 });
 window.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
 window.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
 
-// Zoom with the scroll wheel or a two-finger pinch. In free camera mode, drag to pan.
+// Zoom with the scroll wheel or a two-finger pinch. Drag to pan: in follow mode the view keeps
+// the dragged offset and moves along with the craft, until Recenter.
 function zoomBy(f) {
   cam.zoom = Math.max(0.012, Math.min(24, cam.zoom * f));
   zoomBack = 0;
@@ -479,10 +512,9 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (touches.size === 1) {
-    if (cam.free) {
-      const c = Math.cos(cam.rot), sn = Math.sin(cam.rot);
-      cam.fx -= (dx * c + dy * sn) / cam.s; cam.fy += (dy * c - dx * sn) / cam.s;
-    }
+    const c = Math.cos(cam.rot), sn = Math.sin(cam.rot), wx = (dx * c + dy * sn) / cam.s, wy = (dy * c - dx * sn) / cam.s;
+    if (cam.free) { cam.fx -= wx; cam.fy += wy; }
+    else { cam.ox -= wx; cam.oy += wy; }
   } else if (touches.size === 2) {
     const [a, b] = [...touches.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -588,12 +620,7 @@ function drawEarth(ex, ey, Rs) {
   ctx.restore();
 }
 const waterAt = () => WATER;
-const features = [];
-while (features.length < 46) {
-  const a = rnd() * 2 * Math.PI;
-  if (!isLand(a) || Math.abs(a - Math.PI / 2) < 0.09) continue; // on land only, and keep the launch pad clear
-  features.push({ a, kind: rnd() < 0.7 ? 0 : 1, size: 10 + 14 * rnd() });
-}
+seed = 4035022430;   // where the old trees and houses left the sequence, so the craters stay put
 const DROPS = [];
 for (let i = 0; i < 18; i++) DROPS.push({ vx: (rnd() - 0.5) * 14, vy: 6 + rnd() * 9, z: 0.25 + rnd() * 0.3 });
 const craters = [];
@@ -751,9 +778,9 @@ function update(dt) {
     // The Moon walk plays in real time and is called off if the lander leaves the ground.
     if (eva) {
       eva.t += dt;
-      // Move in close enough to see the astronaut, and back out again afterwards.
+      // Move in close enough to see the astronaut, and stay there afterwards.
       closeUp(eva, dt, 12);
-      if (ship.landed !== 'moon' || eva.t >= EVA_LEN) { if (!eva.pinched && cam.zoom > eva.zoom0) zoomBack = eva.zoom0; eva = null; }
+      if (ship.landed !== 'moon' || eva.t >= EVA_LEN) eva = null;   // the view stays close in for the lift-off
       else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(); }
     }
   } else {
@@ -788,8 +815,11 @@ function update(dt) {
 
   // Camera: locked on the craft, or wherever the player dragged it. Zoom is manual.
   moonPos(simT);
-  if (cam.free) { cam.x = cam.fx + (focus === 'moon' ? MX : 0); cam.y = cam.fy + (focus === 'moon' ? MY : 0); }
-  else { cam.x = ship.x; cam.y = ship.y; }
+  if (focus === 'csm' && !csm) { setCamFree(false); setFocus('moon'); }   // docked: the module is the craft again
+  if (cam.free) { const o = focusAt(); cam.x = cam.fx + o.x; cam.y = cam.fy + o.y; }
+  else { cam.x = ship.x + cam.ox; cam.y = ship.y + cam.oy; }
+  const offCentre = cam.free || Math.hypot(cam.ox, cam.oy) * cam.s > 4;
+  if (offCentre !== recBtn.shown) { recBtn.shown = offCentre; recBtn.el.style.display = offCentre ? '' : 'none'; }
   // Close to the ground of Earth or the Moon (in follow mode), turn the view so that down is
   // down. It switches on below 150 m and off above 250 m, and eases between the two.
   {
@@ -991,7 +1021,7 @@ function drawSplash() {
     ctx.globalAlpha = 1;
   }
   if (t > 3.5) {
-    const k = Math.min(1, (t - 3.5) / 3), e = 1 - (1 - k) * (1 - k), bx = -(34 - 24 * e), by = 0.12 * Math.sin(t * 2.5);
+    const k = Math.min(1, (t - 3.5) / 3), e = 1 - (1 - k) * (1 - k), bx = -(34 - 24 * e), by = bx * bx / (2 * R) + 0.12 * Math.sin(t * 2.5);
     box(bx - 2.6, by - 2.5, 3, 1.5, '#e6e9ee');
     box(bx - 2.2, by - 2.2, 0.6, 0.5, '#2d3a55'); box(bx - 1.2, by - 2.2, 0.6, 0.5, '#2d3a55');
     ctx.save(); ctx.translate(bx - 2.3, by - 2.5); ctx.scale(0.6, 0.6); partFlag(0); ctx.restore();
@@ -1005,7 +1035,10 @@ function drawSplash() {
       ctx.fillStyle = '#f5f5f5'; ctx.beginPath(); ctx.arc(fx, top + fy, r, 0, 2 * Math.PI); ctx.fill();
     }
   }
-  box(-45, 0, 90, 2.4, waterAt(a));                            // the sea, over whatever sits in it
+  // The sea, over whatever sits in it: a band that follows the curve of the Earth.
+  ctx.fillStyle = waterAt(a); ctx.beginPath();
+  ctx.arc(0, R, R, -Math.PI / 2 - 0.06, -Math.PI / 2 + 0.06); ctx.arc(0, R, R - 3, -Math.PI / 2 + 0.06, -Math.PI / 2 - 0.06, true);
+  ctx.fill();
   if (t < 3) {
     ctx.fillStyle = 'rgba(255,255,255,' + (0.6 * (1 - t / 3)).toFixed(3) + ')';
     ctx.fillRect(-(3 + 5 * t), -0.08, 2.5, 0.16); ctx.fillRect(0.5 + 5 * t, -0.08, 2.5, 0.16);
@@ -1020,6 +1053,28 @@ function drawSplash() {
 function at(x, y, ang, scale, fn) {
   ctx.save(); ctx.translate(SX(x), SY(y)); ctx.rotate(Math.PI / 2 - ang); ctx.scale(scale, scale);
   fn(); ctx.restore();
+}
+
+// The launch tower beside the pad: a red lattice a little taller than the rocket, with a crane
+// on top. Its arms reach the rocket while it stands on the pad and fold back once it has gone.
+function drawTower() {
+  const onPad = ship.landed === 'earth' && ship.cfg === 0 && Math.abs(ship.x) < 5;
+  at(0, R + 1, Math.PI / 2, cam.s, () => {
+    const x0 = -17, x1 = -10, h = 58, red = '#b8442e';
+    ctx.strokeStyle = red; ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x0, 0); ctx.lineTo(x0, -h); ctx.moveTo(x1, 0); ctx.lineTo(x1, -h);
+    for (let y = 0; y > -h; y -= 5) { ctx.moveTo(x0, y); ctx.lineTo(x1, y - 5); ctx.moveTo(x1, y); ctx.lineTo(x0, y - 5); }
+    for (let y = 0; y >= -h; y -= 5) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+    ctx.stroke();
+    box(x0 - 0.5, -h - 1, x1 - x0 + 1, 1, red);                     // top deck
+    box(x0 + 1, -h - 6, 0.8, 5, red);                               // crane mast
+    box(x0 + 1, -h - 6, 11, 0.8, red);                              // crane jib
+    ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.2;
+    ctx.beginPath(); ctx.moveTo(x0 + 11, -h - 5.2); ctx.lineTo(x0 + 11, -h - 2); ctx.stroke();
+    for (const y of [20, 33, 42, 48]) box(x1, -y, onPad ? -5.4 - x1 : 2, 0.9, '#8d939e');   // swing arms
+    box(x0 - 2, -3, x1 - x0 + 4, 3, '#6b7280');                     // the base
+  });
 }
 
 function label(text, x, y, color) {
@@ -1071,25 +1126,9 @@ function draw() {
   ctx.strokeStyle = 'rgba(170,220,255,.85)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(ex, ey, (R + ATMO) * s, 0, 2 * Math.PI); ctx.stroke();
 
-  // Surface features (trees and houses) give a sense of speed near the ground.
-  if (s > 0.12) {
-    for (const f of features) {
-      const fx = SX(Math.cos(f.a) * R), fy = SY(Math.sin(f.a) * R);
-      if (Math.hypot(fx - W / 2, fy - H / 2) > D / 2 + 60) continue;
-      ctx.save(); ctx.translate(fx, fy); ctx.rotate(Math.PI / 2 - f.a); ctx.scale(s, s);
-      if (f.kind === 0) {
-        box(-1.5, -f.size * 0.4, 3, f.size * 0.4 + 2, '#5a3d25');
-        poly([-f.size * 0.35, -f.size * 0.3, 0, -f.size, f.size * 0.35, -f.size * 0.3], '#1f6b35');
-      } else {
-        box(-f.size * 0.4, -f.size * 0.5, f.size * 0.8, f.size * 0.5 + 2, '#c9b89a');
-        poly([-f.size * 0.5, -f.size * 0.5, 0, -f.size * 0.85, f.size * 0.5, -f.size * 0.5], '#8c3b2e');
-      }
-      ctx.restore();
-    }
-  }
-
   // Earth
   drawEarth(ex, ey, R * s);
+  if (s > 0.15) drawTower();
   box(SX(-40), SY(R + 1), 80 * s, Math.max(2, 5 * s), '#8d939e'); // launch pad
 
   // Moon: its orbit, the region where its pull dominates, and the Moon itself.
@@ -1121,7 +1160,7 @@ function draw() {
   if (csm) {
     ctx.lineWidth = 1.5; ctx.setLineDash([2, 5]);
     if (csmPred) {
-      if (focus === 'moon') strokePath(csmPred.rel, MX, MY, 'rgba(140,240,170,.7)');
+      if (pathRel()) strokePath(csmPred.rel, MX, MY, 'rgba(140,240,170,.7)');
       else strokePath(csmPred.abs, 0, 0, 'rgba(140,240,170,.7)');
     }
     ctx.setLineDash([]);
@@ -1147,7 +1186,7 @@ function draw() {
   if (pred) {
     const gE = R + shipHalf(), gM = MOON_R + shipHalf();
     ctx.lineWidth = 1.5; ctx.setLineDash([3, 6]);
-    if (focus === 'moon') {
+    if (pathRel()) {
       strokePath(pred.rel, MX, MY, 'rgba(150,215,255,.9)');
       ctx.setLineDash([]);
       const lo = pred.mPe || pred.mNear;
