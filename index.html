@@ -112,6 +112,7 @@ const PRED_K = 0.05 * Math.sqrt(MU / (R * R * R));
 
 // Mission rules
 const SAFE_LANDING = 8;     // m/s: touching anything faster than this destroys the craft
+const SAFE_LANDING_MOON = 6.8;   // m/s: the Moon is stricter
 const CHUTE_MAX_SPEED = 40; // m/s: the parachute rips off above this
 const DOCK_DIST = 10;       // m, centre to centre: the two craft all but touch
 const DOCK_SPEED = 5;       // m/s relative
@@ -625,6 +626,36 @@ const DROPS = [];
 for (let i = 0; i < 18; i++) DROPS.push({ vx: (rnd() - 0.5) * 14, vy: 6 + rnd() * 9, z: 0.25 + rnd() * 0.3 });
 const craters = [];
 for (let i = 0; i < 14; i++) craters.push({ a: rnd() * 2 * Math.PI, d: 0.9 * Math.sqrt(rnd()), r: 14 + 40 * rnd() });
+// Boulders lie in clusters all round the Moon, with clear ground between them. Each has an
+// angle round the Moon, a size r in metres, and a lumpy outline. The top of the Moon (where the
+// Return from the Moon mission starts) is kept clear.
+const boulders = [];
+{
+  let bs = 777;
+  const br = () => { bs = (bs * 1664525 + 1013904223) >>> 0; return bs / 4294967296; };
+  for (let c = 0; c < 35; c++) {
+    const ca = br() * 2 * Math.PI, n = 2 + Math.floor(br() * 6), spread = 6 + br() * 14;
+    for (let i = 0; i < n; i++) {
+      const a = ca + (br() - 0.5) * 2 * spread / MOON_R, big = br();
+      const r = big < 0.55 ? 0.5 + br() * 0.9 : big < 0.85 ? 1.3 + br() * 1.2 : 2.4 + br() * 1.2;
+      const da = Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2));
+      if (Math.abs(da) * MOON_R < 14 + r) continue;
+      const pts = [], m = 7 + Math.floor(br() * 4);
+      for (let k = 0; k < m; k++) pts.push([k / m * 2 * Math.PI + br() * 0.4, 0.72 + 0.28 * br()]);
+      boulders.push({ a, r, sq: 0.6 + 0.3 * br(), pts });
+    }
+  }
+}
+// Half the width of the lander's feet, in metres, for the descent stage and the ascent stage.
+const FOOT_HALF = { 4: 3.8, 5: 1.9 };
+// A boulder under the lander's footprint at angle a round the Moon, if there is one.
+function boulderUnder(a, halfW) {
+  for (const b of boulders) {
+    const d = Math.atan2(Math.sin(b.a - a), Math.cos(b.a - a)) * MOON_R;
+    if (Math.abs(d) < halfW + b.r * 0.8) return b;
+  }
+  return null;
+}
 
 // ---------- simulation ----------
 // If a body has reached the ground of Earth or the Moon, stop it there (with friction)
@@ -658,6 +689,9 @@ function closeUp(o, dt, px) {
 }
 // The capsule is built for the sea: coming down on land ends the mission.
 function touchdown(body) {
+  if (body === 'moon' && FOOT_HALF[ship.cfg] && boulderUnder(Math.atan2(ship.y - MY, ship.x - MX), FOOT_HALF[ship.cfg])) {
+    die('A leg came down on a boulder and the lander tipped over.', true); return;
+  }
   if (ship.cfg !== 7 || body !== 'earth' || splash) return;
   if (isLand(Math.atan2(ship.y, ship.x))) { die('The capsule came down on land. It has to land in the sea.', false); return; }
   splash = { t: 0, chute: ship.chute === 1, zoom0: cam.zoom, pinched: false };
@@ -700,8 +734,8 @@ function update(dt) {
     if (!ship.dead) {
       const hit = ground(ship, half, h);
       if (!hit) ship.landed = null;
-      else if (!ship.landed && hit.speed > SAFE_LANDING) {
-        die('Hit the ' + (hit.body === 'moon' ? 'Moon' : 'ground') + ' at ' + hit.speed.toFixed(0) + ' m/s', true);
+      else if (!ship.landed && hit.speed > (hit.body === 'moon' ? SAFE_LANDING_MOON : SAFE_LANDING)) {
+        die('Hit the ' + (hit.body === 'moon' ? 'Moon' : 'ground') + ' at ' + hit.speed.toFixed(1) + ' m/s', true);
       } else { if (!ship.landed) touchdown(hit.body); ship.landed = hit.body; }
     }
     if (csm && ground(csm, 6.5, h) && mode !== 'sandbox') { csm = null; csmPred = null; die('The command module crashed', false); }
@@ -910,20 +944,10 @@ function drawFlame(y, w) {
   poly([-w / 4, y, 0, y + len * 0.55, w / 4, y], '#ffe27a');
 }
 
-// Drag: a faint bow shock that sweeps back as drag grows, with flickering feathers streaming
-// off it and a soft vapour cone behind. Drawn with +x along the direction of travel.
+// Wind: a soft vapour cone streaming back from the craft. Drawn with +x along the direction of travel.
 const CRAFT_HALF_WIDTH = [4.5, 4.5, 3.5, 3.25, 2.4, 2, 3.25, 3.25]; // per vehicle configuration
 const windWhite = a => 'rgba(235,245,255,' + Math.max(0, a).toFixed(3) + ')';
-function windCurve(a, x0, from, to, move) {
-  const st = from < to ? 3 : -3;
-  for (let y = from; st > 0 ? y <= to : y >= to; y += st) {
-    const x = x0 - a * y * y;
-    if (move && y === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-}
 function drawWind(k, t) {
-  const a = 0.012 + 0.034 * k;
-  ctx.lineCap = 'round';
   // vapour cone, built from nested layers so its edges stay soft
   const L = 40 + 30 * k, hw = 24 + 14 * k, flick = 0.9 + 0.2 * Math.random();
   for (const [sc, al] of [[1, 0.14], [0.86, 0.14], [0.72, 0.16], [0.58, 0.18]]) {
@@ -935,29 +959,6 @@ function drawWind(k, t) {
     ctx.quadraticCurveTo(-L * 0.3 * sc, hw * 0.55 * sc, 6, 8);
     ctx.closePath(); ctx.fill();
   }
-  // pressure crescent
-  ctx.beginPath(); windCurve(a, 18, -48, 48, true); windCurve(a * 1.25, 8, 48, -48, false); ctx.closePath();
-  let g = ctx.createLinearGradient(18, 0, 18 - a * 48 * 48, 0);
-  g.addColorStop(0, windWhite(0.2 * (0.1 + 0.5 * k))); g.addColorStop(1, windWhite(0));
-  ctx.fillStyle = g; ctx.fill();
-  // feathers
-  ctx.lineWidth = 1;
-  for (let y = -46; y <= 46; y += 3.5) {
-    const x = 17 - a * y * y, hsh = Math.sin(y * 12.9898) * 43758.5453, r = hsh - Math.floor(hsh);
-    const len = 1.2 * (6 + 30 * k) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * (4 + 6 * r) + r * 40)));
-    const sg = Math.sign(y) || 1;
-    g = ctx.createLinearGradient(x, y, x - len, y);
-    g.addColorStop(0, windWhite(0.4 * (0.1 + 0.6 * k) * (1 - Math.abs(y) / 58))); g.addColorStop(1, windWhite(0));
-    ctx.strokeStyle = g;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len, y + sg * len * 0.18); ctx.stroke();
-  }
-  // the shock itself: a hairline that fades toward its tips
-  const peak = 0.28 * (0.2 + 0.8 * k);
-  g = ctx.createLinearGradient(17, 0, 17 - a * 48 * 48, 0);
-  g.addColorStop(0, windWhite(peak)); g.addColorStop(0.5, windWhite(peak * 0.45)); g.addColorStop(1, windWhite(0));
-  ctx.strokeStyle = g; ctx.lineWidth = 0.8;
-  ctx.beginPath(); windCurve(a, 17, -48, 48, true); ctx.stroke();
-  ctx.lineCap = 'butt';
 }
 
 function drawVehicle(cfg, flame) {
@@ -1048,6 +1049,27 @@ function drawSplash() {
     if (y < 0) box(d.vx * t, y, d.z, d.z, '#cfe6ff');
   }
   ctx.restore();
+}
+
+// Soft, rounded boulders lit from the upper left, sunk a little into the dust.
+function drawBoulders(mx, my, s, D) {
+  for (const b of boulders) {
+    const c = Math.cos(b.a), sn = Math.sin(b.a), px = mx + c * MOON_R * s, py = my - sn * MOON_R * s;
+    if (Math.hypot(px - W / 2, py - H / 2) > D / 2 + b.r * 2 * s) continue;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI / 2 - b.a); ctx.scale(s, s);
+    ctx.beginPath(); ctx.rect(-4 * b.r, -4 * b.r, 8 * b.r, 4 * b.r); ctx.clip();   // nothing below the ground
+    const p = b.pts.map(([t, m]) => [Math.cos(t) * b.r * m, -Math.sin(t) * b.r * m * b.sq - b.r * b.sq * 0.55]), n = p.length;
+    ctx.fillStyle = '#8a8d96'; ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const q = p[(i + 1) % n], u = p[(i + 2) % n];
+      if (i === 0) ctx.moveTo((p[0][0] + q[0]) / 2, (p[0][1] + q[1]) / 2);
+      ctx.quadraticCurveTo(q[0], q[1], (q[0] + u[0]) / 2, (q[1] + u[1]) / 2);
+    }
+    ctx.closePath(); ctx.fill(); ctx.clip();
+    ctx.fillStyle = '#a6a9b2'; ctx.beginPath(); ctx.ellipse(-b.r * 0.3, -b.r * b.sq * 1.1, b.r * 0.75, b.r * b.sq * 0.6, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#737680'; ctx.fillRect(-b.r * 1.2, -b.r * 0.12, b.r * 2.4, b.r * 0.2);
+    ctx.restore();
+  }
 }
 
 function at(x, y, ang, scale, fn) {
@@ -1150,6 +1172,7 @@ function draw() {
   }
   ctx.restore();
 
+  if (s > 0.6) drawBoulders(mx, my, s, D);
   // Dropped stages
   for (const d of debris) {
     if (d.half * 2 * s < 3) { box(SX(d.x) - 1, SY(d.y) - 1, 2, 2, '#aab'); continue; }
@@ -1206,7 +1229,8 @@ function draw() {
 
   // rs sizes the air effects, which never shrink below what suits a 16 px craft.
   const len = CONFIGS[ship.cfg].len;
-  const rs = Math.max(s, 16 / len);
+  // Air effects are drawn at true size, so they shrink with the craft as you zoom out.
+  const rs = s;
   const fx = rs * Math.max(0.2, len / 50); // air effects scale with the craft
   const shx = SX(ship.x), shy = SY(ship.y);
   const speed = Math.hypot(ship.vx, ship.vy);
@@ -1215,7 +1239,7 @@ function draw() {
     const t = p.life / p.max;
     if (p.spark) {
       // Embers: short bright streaks that trail away from the craft.
-      const rvx = p.vx - ship.vx, rvy = p.vy - ship.vy, rl = Math.hypot(rvx, rvy) || 1, sl = p.size * 2.5 * Math.min(1, Math.max(s, 0.5));
+      const rvx = p.vx - ship.vx, rvy = p.vy - ship.vy, rl = Math.hypot(rvx, rvy) || 1, sl = p.size * 2.5 * Math.min(1, s);
       ctx.strokeStyle = 'rgba(255,' + Math.round(70 + 180 * t) + ',' + Math.round(30 + 150 * t * t) + ',' + (0.9 * t).toFixed(3) + ')';
       ctx.lineWidth = 1.4; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(SX(p.x), SY(p.y)); ctx.lineTo(SX(p.x) - rvx / rl * sl, SY(p.y) + rvy / rl * sl); ctx.stroke();
@@ -1223,7 +1247,7 @@ function draw() {
       continue;
     }
     ctx.fillStyle = 'rgba(255,' + Math.round(60 + 170 * t) + ',' + Math.round(20 + 60 * t * t) + ',' + (0.55 * t).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), Math.max(1, p.size * t * Math.max(s, 0.5)), 0, 2 * Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.arc(SX(p.x), SY(p.y), Math.max(1, p.size * t * s), 0, 2 * Math.PI); ctx.fill();
   }
   // Air effects are drawn in a frame whose +x axis points along the velocity.
   const dragLevel = wind;
@@ -1241,14 +1265,13 @@ function draw() {
       ctx.restore();
     }
     if (heat > 0) {
-      // Reentry: a hot shock layer on the leading side that streams back into a long plasma tail.
-      const w = 30 + 14 * heat, head = 30 + w * 0.5;
-      const T = head + (70 + 300 * heat) * (0.9 + 0.2 * Math.random());
+      // Reentry: a fireball wrapped round the craft that streams back into a long plasma tail.
+      const w = 30 + 14 * heat;
+      const T = w + (70 + 300 * heat) * (0.9 + 0.2 * Math.random());
       const strength = Math.min(1, 0.35 + heat);
       const layers = [[1, '255,60,20', 0.45], [0.72, '255,140,40', 0.6], [0.42, '255,235,190', 0.85]];
-      ctx.translate(head, 0);
       for (const [k, rgb, a] of layers) {
-        ctx.save(); ctx.scale(k, k);
+        ctx.save(); ctx.translate(w * k, 0); ctx.scale(k, k);   // each layer's widest part sits on the craft
         const g = ctx.createLinearGradient(-T, 0, 0, 0);
         g.addColorStop(0, 'rgba(' + rgb + ',0)');
         g.addColorStop(0.6, 'rgba(' + rgb + ',' + (0.5 * a * strength).toFixed(3) + ')');
@@ -1359,7 +1382,7 @@ function goalText(nearMoon) {
     return 'In orbit: burn forward to stretch your path out to the Moon';
   }
   if (c === 4 || c === 5) {
-    if (!moonLanded) return 'Land on the Moon slower than ' + SAFE_LANDING + ' m/s';
+    if (!moonLanded) return 'Land on the Moon slower than ' + SAFE_LANDING_MOON + ' m/s';
     if (ship.landed) return c === 4 ? 'Drop the descent stage, then lift off' : 'Lift off and chase the command module';
     return 'Get within ' + DOCK_DIST + ' m of the command module at under ' + DOCK_SPEED + ' m/s';
   }
