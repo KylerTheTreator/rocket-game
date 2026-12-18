@@ -1,0 +1,40 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #05070f; overscroll-behavior: none; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff;
+       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.btn { position: fixed; display: flex; align-items: center; justify-content: center;
+       background: rgba(255,255,255,.12); border: 1.5px solid rgba(255,255,255,.4); color: #fff;
+       border-radius: 50%; font-size: 26px; touch-action: none; cursor: pointer; box-sizing: border-box;
+       -webkit-tap-highlight-color: transparent; }
+.btn.on { background: rgba(255,255,255,.38); }
+.btn.off { opacity: .3; }
+#left, #right { width: 72px; height: 72px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+#left  { left: calc(14px + env(safe-area-inset-left)); }
+#right { left: calc(94px + env(safe-area-inset-left)); }
+#thrust { width: 92px; height: 92px; right: calc(14px + env(safe-area-inset-right));
+          bottom: calc(24px + env(safe-area-inset-bottom)); font-size: 34px;
+          border-color: rgba(255,170,80,.8); background: rgba(255,140,40,.18); }
+#thrust.on { background: rgba(255,140,40,.55); }
+.pill { border-radius: 18px; height: 40px; font-size: 13px; padding: 0 8px; text-align: center; line-height: 1.1; }
+#stage, #chute { right: calc(114px + env(safe-area-inset-right)); width: 96px; }
+#stage { bottom: calc(72px + env(safe-area-inset-bottom)); }
+#chute { bottom: calc(24px + env(safe-area-inset-bottom)); }
+#top { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+       display: flex; flex-direction: column; gap: 8px; align-items: stretch; width: 112px; }
+#top .btn { position: static; border-radius: 18px; height: 36px; font-size: 14px; }
+#warpRow { display: flex; align-items: center; gap: 4px; }
+#warpRow .btn { width: 36px; flex: none; font-size: 20px; }
+#warpLabel { flex: 1; text-align: center; font-size: 14px; }
+#endRow { display: flex; gap: 4px; }
+#endRow .btn { flex: 1; min-width: 0; }
+#menu { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 12px; padding: 20px; box-sizing: border-box; background: rgba(5,7,15,.86); }
+body:not(.menu) #menu { display: none; }
+body.menu .btn, body.menu #top { visibility: hidden; }
+#menu h1 { margin: 0; font-size: 28px; font-weight: 600; }
+#menu p { margin: 0 0 6px; font-size: 14px; color: rgba(255,255,255,.7); }
+.card { width: min(320px, 100%); box-sizing: border-box; padding: 14px 16px; border-radius: 14px; cursor: pointer;
+        border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.08);
+        -webkit-tap-highlight-color: transparent; }
+.card:active { background: rgba(255,255,255,.25); }
+.card b { display: block; font-size: 18px; margin-bottom: 4px; }

@@ -1,0 +1,96 @@
+// Gravity, air, integration and ground contact for any planetary system (see system.js).
+
+export const G0 = 9.81;   // m/s^2: Earth's surface gravity, the yardstick for drag and thrust
+
+// An atmosphere: how high it reaches, the height over which density falls by a factor e, and
+// how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge).
+export function atmosphere({ height, scaleHeight, tint, rim }) {
+  return { height, scaleHeight, tint, rim, top: Math.exp(-height / scaleHeight) };
+}
+
+// Relative air density at height h: 1 at the ground, an exponential fall-off, and exactly 0
+// at the top of the atmosphere.
+export function density(atm, h) {
+  if (h >= atm.height) return 0;
+  if (h < 0) h = 0;
+  return (Math.exp(-h / atm.scaleHeight) - atm.top) / (1 - atm.top);
+}
+
+const NO_AIR = Object.freeze({ body: null, r: 0, rho: 0 });
+// The air a craft of half-length `half` is in at (x, y): the body whose atmosphere it is in,
+// its distance from that body's centre, and the relative density there.
+export function airAt(sys, x, y, half) {
+  for (const b of sys.bodies) {
+    if (!b.atmosphere) continue;
+    const r = Math.hypot(x - b.x, y - b.y), rho = density(b.atmosphere, r - b.radius - half);
+    if (rho > 0) return { body: b, r, rho };
+  }
+  return NO_AIR;
+}
+
+// Acceleration on a craft at (x, y) moving at (vx, vy): every body's gravity (inverse square),
+// air drag (k * density * v^2, against the motion through the air) and thrust (tx, ty).
+// k is the craft's drag strength and half its half-length (its bottom meets the air first).
+// The result is left in A, to keep the integrator free of allocations.
+const A = { x: 0, y: 0 };
+function accel(sys, x, y, vx, vy, tx, ty, t, k, half) {
+  sys.at(t);
+  const bodies = sys.bodies;
+  let ax = 0, ay = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i], dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy), g = -b.mu / (d * d * d);
+    ax += g * dx; ay += g * dy;
+  }
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    if (!b.atmosphere) continue;
+    const rvx = vx - b.vx, rvy = vy - b.vy;
+    const dr = k * density(b.atmosphere, Math.hypot(x - b.x, y - b.y) - b.radius - half) * Math.hypot(rvx, rvy);
+    ax -= dr * rvx; ay -= dr * rvy;
+  }
+  A.x = ax + tx; A.y = ay + ty;
+}
+
+// One fourth-order Runge-Kutta step of length dt for s = { x, y, vx, vy }, from time t.
+export function rk4(sys, s, dt, tx, ty, t, k, half) {
+  const x = s.x, y = s.y, vx = s.vx, vy = s.vy, h = dt / 2;
+  accel(sys, x, y, vx, vy, tx, ty, t, k, half);
+  const a1x = A.x, a1y = A.y;
+  const v2x = vx + a1x * h, v2y = vy + a1y * h;
+  accel(sys, x + vx * h, y + vy * h, v2x, v2y, tx, ty, t + h, k, half);
+  const a2x = A.x, a2y = A.y;
+  const v3x = vx + a2x * h, v3y = vy + a2y * h;
+  accel(sys, x + v2x * h, y + v2y * h, v3x, v3y, tx, ty, t + h, k, half);
+  const a3x = A.x, a3y = A.y;
+  const v4x = vx + a3x * dt, v4y = vy + a3y * dt;
+  accel(sys, x + v3x * dt, y + v3y * dt, v4x, v4y, tx, ty, t + dt, k, half);
+  s.x = x + dt / 6 * (vx + 2 * v2x + 2 * v3x + v4x);
+  s.y = y + dt / 6 * (vy + 2 * v2y + 2 * v3y + v4y);
+  s.vx = vx + dt / 6 * (a1x + 2 * a2x + 2 * a3x + A.x);
+  s.vy = vy + dt / 6 * (a1y + 2 * a2y + 2 * a3y + A.y);
+}
+
+// If o (with half-length half) has reached the ground of any body, stop it there, with
+// friction along the ground, and report which body it hit and how fast. h is the time step.
+// The report is reused between calls: read it before the next call.
+const HIT = { body: null, speed: 0 };
+export function groundContact(sys, o, half, h) {
+  for (const b of sys.bodies) if (settle(o, b, b.radius + half, h)) return HIT;
+  return null;
+}
+function settle(o, b, groundR, h) {
+  const dx = o.x - b.x, dy = o.y - b.y, d = Math.hypot(dx, dy);
+  if (d > groundR) return false;
+  const nx = dx / d, ny = dy / d;
+  o.x = b.x + nx * groundR; o.y = b.y + ny * groundR;
+  const rvx = o.vx - b.vx, rvy = o.vy - b.vy;
+  HIT.body = b; HIT.speed = Math.hypot(rvx, rvy);
+  let vr = rvx * nx + rvy * ny;
+  let vtx = rvx - vr * nx, vty = rvy - vr * ny;
+  if (vr < 0) vr = 0;
+  const f = Math.exp(-6 * h);
+  vtx *= f; vty *= f;
+  if (Math.hypot(vtx, vty) < 0.05) { vtx = 0; vty = 0; }
+  o.vx = b.vx + vr * nx + vtx; o.vy = b.vy + vr * ny + vty;
+  return true;
+}

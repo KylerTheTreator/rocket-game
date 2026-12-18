@@ -1,0 +1,111 @@
+// The player's controls: the on-screen buttons, the keyboard, and dragging, pinching and the
+// scroll wheel on the canvas. Also keeps the buttons showing the state of the flight.
+import { WARPS, setWarp, openChute, shipConfig, shipHalf } from '../engine/flight.js';
+import { setCamFree, nextFocus, recenter, pan, zoomBy, focusName } from '../engine/camera.js';
+import { airAt } from '../engine/physics.js';
+
+const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right',
+               ArrowUp: 'thrust', w: 'thrust', W: 'thrust', ' ': 'thrust' };
+
+export function attachControls(app, doc, win) {
+  const $ = id => doc.getElementById(id);
+  const canvas = $('c'), input = app.input;
+  const actions = {
+    warpUp: f => setWarp(f, f.warp + 1),        // no wrap-around at either end
+    warpDown: f => setWarp(f, f.warp - 1),
+    cam: f => setCamFree(f, !f.cam.free),
+    focus: f => nextFocus(f),
+    recenter: f => recenter(f),
+    stage: f => f.level.stage(f),
+    chute: f => openChute(f),
+    reset: () => app.restart(),
+    menu: () => app.setMenu(true),
+  };
+  const act = name => actions[name](app.flight);
+
+  // Held buttons: on while pressed.
+  for (const id of ['left', 'right', 'thrust']) {
+    const el = $(id);
+    const down = e => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} input[id] = true; el.classList.add('on'); };
+    const up = () => { input[id] = false; el.classList.remove('on'); };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+  }
+  // Tapped buttons: act as soon as they are touched.
+  const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
+                 reset: 'reset', menuBtn: 'menu', stage: 'stage', chute: 'chute' };
+  for (const [id, name] of Object.entries(TAPS)) $(id).addEventListener('pointerdown', e => { e.preventDefault(); act(name); });
+
+  win.addEventListener('keydown', e => {
+    if (app.menuOpen) return;
+    if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); return; }
+    if (e.key === '.') act('warpUp');
+    else if (e.key === ',') act('warpDown');
+    else if (e.repeat) return;
+    else if (e.key === 'Enter' || e.key === 'x' || e.key === 'X') act('stage');
+    else if (e.key === 'p' || e.key === 'P') act('chute');
+    else if (e.key === 'f' || e.key === 'F') act('cam');
+    else if (e.key === 'm' || e.key === 'M') act('focus');
+    else if (e.key === 'c' || e.key === 'C') act('recenter');
+    else if (e.key === 'r' || e.key === 'R') act('reset');
+  });
+  win.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
+  win.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
+
+  // Zoom with the scroll wheel or a two-finger pinch. Drag to pan: in follow mode the view keeps
+  // the dragged offset and moves along with the craft, until Recenter.
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomBy(app.flight, Math.exp(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.0015));
+  }, { passive: false });
+  const touches = new Map();
+  let pinchDist = 0;
+  canvas.addEventListener('pointerdown', e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinchDist = 0;
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = touches.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (touches.size === 1) pan(app.flight, dx, dy);
+    else if (touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0 && d > 0) zoomBy(app.flight, d / pinchDist);
+      pinchDist = d;
+    }
+  });
+  const endTouch = e => { touches.delete(e.pointerId); pinchDist = 0; };
+  canvas.addEventListener('pointerup', endTouch);
+  canvas.addEventListener('pointercancel', endTouch);
+  doc.addEventListener('contextmenu', e => e.preventDefault());
+  doc.addEventListener('gesturestart', e => e.preventDefault());
+}
+
+// Show the flight's state on the buttons. Only touches the page when something changed.
+export function createButtonSync(doc) {
+  const shown = {};
+  const set = (id, key, value, apply) => {
+    if (shown[id + key] === value) return;
+    shown[id + key] = value;
+    apply(doc.getElementById(id), value);
+  };
+  return f => {
+    const ship = f.ship, cfg = shipConfig(f);
+    const action = (ship.dead || f.done) ? '' : cfg.action;
+    set('stage', 'text', action, (el, a) => { el.textContent = a || 'Stage'; el.classList.toggle('off', !a); });
+    const chuteOk = !ship.dead && !f.done && !!cfg.chute && ship.chute === 0;
+    set('chute', 'off', chuteOk, (el, ok) => el.classList.toggle('off', !ok));
+    // Lit up while it is safe to open: in the air and slow enough.
+    const lit = chuteOk && Math.hypot(ship.vx, ship.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
+    set('chute', 'on', lit, (el, on) => el.classList.toggle('on', on));
+    set('warpLabel', 'html', WARPS[f.warp] + '&times;', (el, h) => { el.innerHTML = h; });
+    set('cam', 'text', f.cam.free ? 'Cam: Free' : 'Cam: Follow', (el, t) => { el.textContent = t; });
+    set('focus', 'text', focusName(f), (el, t) => { el.textContent = t; });
+    set('recenter', 'shown', f.cam.offCentre, (el, on) => { el.style.display = on ? '' : 'none'; });
+  };
+}

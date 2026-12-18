@@ -1,0 +1,192 @@
+// Apollo's cutscenes, each played out in the world around the real craft: the Moon walk, the
+// docking with the command module, and the splashdown. The player's controls are locked while
+// the Moon walk and the docking play. Each scene is { t, pinched, zoom0, ... }: t counts up in
+// real seconds, and pinched means the player zoomed, which turns off the automatic close-up.
+import { ctx, SX, SY, box, poly } from '../../render/view.js';
+import { pixelGuy } from '../../render/sprites.js';
+import { lcg, wrapAngle } from '../../lib/math.js';
+import { closeUp } from '../../engine/camera.js';
+import { addDebris, fixDebris, flash, setWarp, shipHalf, removeCraft } from '../../engine/flight.js';
+import { WATER } from '../../worlds/earth-map.js';
+import { CFG } from '../../vehicles/saturn-v.js';
+
+export const EVA_LEN = 11, EVA_FLAG_X = 7;   // seconds; metres from the lander to the flag
+export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
+
+const newScene = (f, more) => ({ t: 0, pinched: false, zoom0: f.cam.zoom, ...more });
+
+// The flag left on the Moon: 3 tall, drawn like a vehicle part.
+export function partFlag(y) {
+  box(-0.08, y - 3, 0.16, 3, '#d7dbe3');
+  for (let i = 0; i < 4; i++) box(0.08, y - 3 + i * 0.25, 1.6, 0.25, i % 2 ? '#f2f2f2' : '#c8323a');
+  box(0.08, y - 3, 0.6, 0.5, '#2a3f8f');
+}
+
+// ---------- the Moon walk ----------
+// An astronaut climbs down, carries the flag out, plants it, salutes and climbs back in.
+
+export function startMoonwalk(f) { f.m.eva = newScene(f, { flag: false }); }
+
+export function updateMoonwalk(f, dt) {
+  const eva = f.m.eva;
+  eva.t += dt;
+  closeUp(f, eva, dt, 12);   // move in close enough to see the astronaut, and stay there afterwards
+  if (f.ship.landed !== 'moon' || eva.t >= EVA_LEN) f.m.eva = null;   // called off if the lander leaves
+  else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(f); }
+}
+
+// Leave a flag standing on the Moon a few metres from the lander.
+function plantFlag(f) {
+  const ship = f.ship, moon = f.system.at(f.t).body('moon');
+  const dx = ship.x - moon.x, dy = ship.y - moon.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+  const R = moon.radius;
+  const fl = { kind: 'FLAG', half: 1.5, x: moon.x + ux * (R + 1.5) - uy * EVA_FLAG_X, y: moon.y + uy * (R + 1.5) + ux * EVA_FLAG_X,
+               vx: 0, vy: 0, ang: Math.atan2(uy, ux), drag: f.vehicle.debrisDrag, fixed: null };
+  fixDebris(f, fl, 'moon');
+  f.debris.push(fl);
+}
+
+// Drawn in chunky squares, standing on the Moon's surface.
+export function drawMoonwalk(f) {
+  const ship = f.ship, moon = f.system.at(f.t).body('moon');
+  const t = f.m.eva.t, P = 0.22, a = Math.atan2(ship.y - moon.y, ship.x - moon.x);
+  const top = ship.cfg === CFG.LM ? -2.7 : 0;            // where the cabin floor is
+  ctx.save();
+  ctx.translate(SX(moon.x + Math.cos(a) * moon.radius), SY(moon.y + Math.sin(a) * moon.radius));
+  ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);  // ground at y = 0, up is -y
+  const guy = (x, yf, right, step, salute) => pixelGuy(x, yf, P, right, step, salute);
+  const out = t > 1 && t < 9.9;
+  if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
+  if (ship.cfg === CFG.LM) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3'); // ladder
+  const step = Math.floor(t * 6) % 2, hop = -step * P;
+  const x1 = -2.9, x2 = -3.7, x3 = -EVA_FLAG_X + 0.7;
+  if (t > 1 && t < 2.5) { const k = (t - 1) / 1.5; guy(x1 + (x2 - x1) * k, top * (1 - k), false, step, false); }
+  else if (t >= 2.5 && t < 4.5) {
+    const x = x2 + (x3 - x2) * (t - 2.5) / 2;
+    ctx.save(); ctx.translate(x - 0.7, hop - 0.3); partFlag(0); ctx.restore();  // carrying the flag
+    guy(x, hop, false, step, false);
+  }
+  else if (t >= 4.5 && t < 5.2) guy(x3, 0, false, 0, false);
+  else if (t >= 5.2 && t < 6.4) guy(x3, 0, false, 0, true);
+  else if (t >= 6.4 && t < 8.4) guy(x3 + (x2 - x3) * (t - 6.4) / 2, hop, true, step, false);
+  else if (t >= 8.4 && t < 9.9) { const k = (t - 8.4) / 1.5; guy(x2 + (x1 - x2) * k, top * k, true, step, false); }
+  ctx.restore();
+}
+
+// ---------- docking ----------
+// 3 s to swing round and close nose to nose, a pause while the crew move across, then the
+// lander is cast off and the command module is the craft again.
+
+export function startDocking(f, csm) {
+  const ship = f.ship;
+  f.m.dock = newScene(f, { ox: ship.x - csm.x, oy: ship.y - csm.y, a0: ship.ang, latched: false });
+}
+
+export function updateDocking(f, csm, dt) {
+  const ship = f.ship, dock = f.m.dock;
+  dock.t += dt;
+  closeUp(f, dock, dt, 7);
+  let k = Math.min(1, dock.t / DOCK_LEN); k = k * k * (3 - 2 * k);
+  const cx = Math.cos(csm.ang), cy = Math.sin(csm.ang), off = csm.half + shipHalf(f);
+  const turnBy = wrapAngle(csm.ang + Math.PI - dock.a0);
+  Object.assign(ship, { x: csm.x + dock.ox + (cx * off - dock.ox) * k, y: csm.y + dock.oy + (cy * off - dock.oy) * k,
+                        vx: csm.vx, vy: csm.vy, ang: dock.a0 + turnBy * k, landed: null });
+  if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash(f, 'Docked. Time to go home.'); }
+  if (dock.t >= DOCK_LEN + 1.8) {
+    addDebris(f, 'LMA', 3.3, ship.x, ship.y, null);   // the lander is cast off
+    Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: csm.cfg, landed: null });
+    if (!dock.pinched && f.cam.zoom > dock.zoom0) f.cam.zoomBack = dock.zoom0;
+    removeCraft(f, csm);
+    f.pred = null; f.m.dock = null;
+  }
+}
+
+// A ring flashes at the joint as the two lock together.
+export function drawDockingFlash(f, csm) {
+  const dock = f.m.dock, s = f.cam.s;
+  if (!dock || !dock.latched || dock.t >= DOCK_LEN + 0.8) return;
+  const k = (dock.t - DOCK_LEN) / 0.8;
+  ctx.strokeStyle = 'rgba(141,240,168,' + (1 - k).toFixed(3) + ')'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(SX(csm.x + Math.cos(csm.ang) * csm.half), SY(csm.y + Math.sin(csm.ang) * csm.half), (2 + 8 * k) * s, 0, 2 * Math.PI); ctx.stroke();
+}
+
+// ---------- splashdown ----------
+// Played out at the capsule: spray, the parachute settling on the water, floats popping up on
+// top, and a recovery boat coming alongside. Drawn standing on the sea surface.
+
+const rndDrops = lcg(4035022430);
+const DROPS = [];
+for (let i = 0; i < 18; i++) DROPS.push({ vx: (rndDrops() - 0.5) * 14, vy: 6 + rndDrops() * 9, z: 0.25 + rndDrops() * 0.3 });
+
+export function startSplashdown(f) {
+  f.m.splash = newScene(f, { chute: f.ship.chute === 1 });
+  setWarp(f, 0);
+  flash(f, 'Splashdown!');
+}
+
+export function updateSplashdown(f, dt) {
+  const splash = f.m.splash;
+  splash.t += dt;
+  closeUp(f, splash, dt, 8);
+  if (f.rules.goals && splash.t >= SPLASH_LEN && !f.done) { f.done = true; setWarp(f, 0); }
+}
+
+// The capsule settles about a metre into the water and bobs.
+const splashSink = splash => 1.1 + 0.5 * Math.exp(-splash.t * 1.2) * Math.cos(splash.t * 5);
+
+// The capsule, sunk and rocking, with the scene round it.
+export function drawSplashdown(f, drawCapsule) {
+  const ship = f.ship, splash = f.m.splash, a = Math.atan2(ship.y, ship.x), sink = splashSink(splash);
+  const x = ship.x - Math.cos(a) * sink, y = ship.y - Math.sin(a) * sink;
+  const ang = ship.ang + 0.1 * Math.exp(-splash.t / 3) * Math.sin(splash.t * 2.2);
+  drawCapsule(x, y, ang);
+  drawSplashScene(f);
+}
+
+function drawSplashScene(f) {
+  const ship = f.ship, splash = f.m.splash, R = f.system.primary.radius;
+  const t = splash.t, a = Math.atan2(ship.y, ship.x), top = -(5 - splashSink(splash));
+  ctx.save();
+  ctx.translate(SX(Math.cos(a) * R), SY(Math.sin(a) * R));
+  ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);   // water line at y = 0, up is -y
+  if (splash.chute && t < 6) {
+    const k = Math.min(1, t / 2), cx = 7 + 3 * k, cy = -12 * (1 - k) * (1 - k);
+    ctx.globalAlpha = t < 4.5 ? 1 : (6 - t) / 1.5;
+    ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.15;
+    ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(cx - 5, cy); ctx.moveTo(0, top); ctx.lineTo(cx + 5, cy); ctx.stroke();
+    ctx.fillStyle = '#f08a3c';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 5 + 2 * k, 0.5 + 3.5 * (1 - k), 0, Math.PI, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#f5f5f5';
+    ctx.beginPath(); ctx.ellipse(cx, cy, 2 + k, 0.5 + 3.5 * (1 - k), 0, Math.PI, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  if (t > 3.5) {
+    // The recovery boat, riding the curve of the sea.
+    const k = Math.min(1, (t - 3.5) / 3), e = 1 - (1 - k) * (1 - k), bx = -(34 - 24 * e), by = bx * bx / (2 * R) + 0.12 * Math.sin(t * 2.5);
+    box(bx - 2.6, by - 2.5, 3, 1.5, '#e6e9ee');
+    box(bx - 2.2, by - 2.2, 0.6, 0.5, '#2d3a55'); box(bx - 1.2, by - 2.2, 0.6, 0.5, '#2d3a55');
+    ctx.save(); ctx.translate(bx - 2.3, by - 2.5); ctx.scale(0.6, 0.6); partFlag(0); ctx.restore();
+    pixelGuy(bx + 1.4, by - 1.1, 0.22, true, 0, k >= 1 && Math.floor(t * 4) % 2 === 0);
+    poly([bx - 4.5, by - 1.1, bx + 4.8, by - 1.1, bx + 3.6, by + 0.6, bx - 4, by + 0.6], '#8e98a8');
+    box(bx - 4.5, by - 1.1, 9.3, 0.25, '#c8323a');
+  }
+  if (t > 1.5) {
+    const r = 0.45 * Math.min(1, (t - 1.5) * 3);
+    for (const [fx, fy] of [[-0.7, 0.2], [0.7, 0.2], [0, -0.35]]) {
+      ctx.fillStyle = '#f5f5f5'; ctx.beginPath(); ctx.arc(fx, top + fy, r, 0, 2 * Math.PI); ctx.fill();
+    }
+  }
+  // The sea, over whatever sits in it: a band that follows the curve of the Earth.
+  ctx.fillStyle = WATER; ctx.beginPath();
+  ctx.arc(0, R, R, -Math.PI / 2 - 0.06, -Math.PI / 2 + 0.06); ctx.arc(0, R, R - 3, -Math.PI / 2 + 0.06, -Math.PI / 2 - 0.06, true);
+  ctx.fill();
+  if (t < 3) {
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.6 * (1 - t / 3)).toFixed(3) + ')';
+    ctx.fillRect(-(3 + 5 * t), -0.08, 2.5, 0.16); ctx.fillRect(0.5 + 5 * t, -0.08, 2.5, 0.16);
+  }
+  for (const d of DROPS) {
+    const y = -(d.vy * t - 7 * t * t);
+    if (y < 0) box(d.vx * t, y, d.z, d.z, '#cfe6ff');
+  }
+  ctx.restore();
+}

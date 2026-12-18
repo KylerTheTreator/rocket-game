@@ -1,0 +1,10 @@
+{
+  "name": "rocket-game",
+  "private": true,
+  "description": "A phone-friendly browser game about flying rockets, from launch to the Moon and home.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "serve": "python -m http.server 8000"
+  }
+}
