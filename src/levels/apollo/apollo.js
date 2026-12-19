@@ -30,7 +30,7 @@ function startOnPad(f) {
   const earth = f.system.primary;
   Object.assign(f.ship, { x: 0, y: earth.radius + SATURN_V.configs[CFG.STACK].len / 2, vx: 0, vy: 0, ang: Math.PI / 2,
                           landed: 'earth', cfg: CFG.STACK, chute: 0, heatH: 0, dead: null });
-  f.m = { moonLanded: false, dockArmed: false, eva: null, dock: null, splash: null };
+  f.m = { moonLanded: false, dockArmed: false, eva: null, dock: null, splash: null, wantMinigame: null };
 }
 
 // The lander sits just above the top of the Moon (it settles, and the Moon walk plays), and the
@@ -170,6 +170,14 @@ function hudStats(f) {
 
 const endText = f => f.m.moonLanded ? ['Mission complete!', 'To the Moon and back.'] : ['Home safe', 'But nobody walked on the Moon this time.'];
 
+// After the Moon walk the astronaut wanders off and a minigame takes over (src/app.js asks).
+function minigame(f) {
+  const id = f.m.wantMinigame;
+  f.m.wantMinigame = null;
+  return id ? { id } : null;
+}
+function onMinigameDone(f) { flash(f, 'Back aboard. Let\'s never talk about that.'); }
+
 function onPlayerZoom(f) { for (const o of [f.m.eva, f.m.dock, f.m.splash]) if (o) o.pinched = true; }
 
 // ---------- extra drawing ----------
@@ -201,7 +209,7 @@ export const apollo = {
   intro: ['Hold ▲ to fire the engine.', 'Drop each stage when its fuel runs out.'],
   start: startOnPad,
   locked: f => !!(f.m.eva || f.m.dock),
-  stage, onTouchdown, onCraftLanded, update, onPlayerZoom,
+  stage, onTouchdown, onCraftLanded, update, onPlayerZoom, minigame, onMinigameDone,
   goal, status, hudStats, endText,
   drawOnBody, drawShip, drawOverShip,
 };

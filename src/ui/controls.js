@@ -20,6 +20,7 @@ export function attachControls(app, doc, win) {
     chute: f => openChute(f),
     reset: () => app.restart(),
     menu: () => app.setMenu(true),
+    mgExit: () => app.exitMinigame(),
   };
   const act = name => actions[name](app.flight);
 
@@ -35,11 +36,19 @@ export function attachControls(app, doc, win) {
   }
   // Tapped buttons: act as soon as they are touched.
   const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
-                 reset: 'reset', menuBtn: 'menu', stage: 'stage', chute: 'chute' };
+                 reset: 'reset', menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
   for (const [id, name] of Object.entries(TAPS)) $(id).addEventListener('pointerdown', e => { e.preventDefault(); act(name); });
+
+  // In a minigame the whole screen is one button (tap or Space), and the flight's controls are off.
+  const mgDown = () => { app.mgInput.pressed = true; app.mgInput.held = true; };
+  const mgUp = () => { app.mgInput.held = false; };
 
   win.addEventListener('keydown', e => {
     if (app.menuOpen) return;
+    if (app.minigame) {
+      if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { if (!e.repeat) mgDown(); e.preventDefault(); }
+      return;
+    }
     if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); return; }
     if (e.key === '.') act('warpUp');
     else if (e.key === ',') act('warpDown');
@@ -51,19 +60,21 @@ export function attachControls(app, doc, win) {
     else if (e.key === 'c' || e.key === 'C') act('recenter');
     else if (e.key === 'r' || e.key === 'R') act('reset');
   });
-  win.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; });
+  win.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; if (app.minigame) mgUp(); });
   win.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
 
   // Zoom with the scroll wheel or a two-finger pinch. Drag to pan: in follow mode the view keeps
   // the dragged offset and moves along with the craft, until Recenter.
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
+    if (app.minigame) return;
     zoomBy(app.flight, Math.exp(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.0015));
   }, { passive: false });
   const touches = new Map();
   let pinchDist = 0;
   canvas.addEventListener('pointerdown', e => {
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    if (app.minigame) { mgDown(); return; }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinchDist = 0;
   });
   canvas.addEventListener('pointermove', e => {
@@ -79,7 +90,7 @@ export function attachControls(app, doc, win) {
       pinchDist = d;
     }
   });
-  const endTouch = e => { touches.delete(e.pointerId); pinchDist = 0; };
+  const endTouch = e => { touches.delete(e.pointerId); pinchDist = 0; mgUp(); };
   canvas.addEventListener('pointerup', endTouch);
   canvas.addEventListener('pointercancel', endTouch);
   doc.addEventListener('contextmenu', e => e.preventDefault());

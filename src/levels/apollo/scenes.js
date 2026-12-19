@@ -1,16 +1,19 @@
 // Apollo's cutscenes, each played out in the world around the real craft: the Moon walk, the
 // docking with the command module, and the splashdown. The player's controls are locked while
-// the Moon walk and the docking play. Each scene is { t, pinched, zoom0, ... }: t counts up in
+// the Moon walk and the docking play. The Moon walk ends with the astronaut wandering off, and
+// the scene fading to black, into a minigame (see src/minigames/). Each scene is { t, pinched, zoom0, ... }: t counts up in
 // real seconds, and pinched means the player zoomed, which turns off the automatic close-up.
 import { ctx, SX, SY, box, poly } from '../../render/view.js';
 import { pixelGuy } from '../../render/sprites.js';
 import { lcg, wrapAngle } from '../../lib/math.js';
-import { closeUp } from '../../engine/camera.js';
+import { closeUp, viewport } from '../../engine/camera.js';
 import { addDebris, fixDebris, flash, setWarp, shipHalf, removeCraft } from '../../engine/flight.js';
 import { WATER } from '../../worlds/earth-map.js';
 import { CFG } from '../../vehicles/saturn-v.js';
 
-export const EVA_LEN = 11, EVA_FLAG_X = 7;   // seconds; metres from the lander to the flag
+export const EVA_FLAG_X = 7;                 // metres from the lander to the flag
+export const WALKOFF_T = 6.4, WALKOFF_SPEED = 7;   // s when he sets off after the salute; m/s (a long lunar lope)
+const FADE_DELAY = 0.4, FADE_LEN = 0.7;          // s after he is out of frame; s to go black
 export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
 
 const newScene = (f, more) => ({ t: 0, pinched: false, zoom0: f.cam.zoom, ...more });
@@ -23,16 +26,24 @@ export function partFlag(y) {
 }
 
 // ---------- the Moon walk ----------
-// An astronaut climbs down, carries the flag out, plants it, salutes and climbs back in.
+// An astronaut climbs down, carries the flag out, plants it, salutes, and lopes off to the right
+// to explore. Once he is out of frame the scene fades to black and asks for a minigame.
 
-export function startMoonwalk(f) { f.m.eva = newScene(f, { flag: false }); }
+export function startMoonwalk(f) { f.m.eva = newScene(f, { flag: false, gone: undefined }); }
+
+// Where he is along the ground (metres from the lander, right is positive) once he has set off.
+const walkoffX = t => -EVA_FLAG_X + 0.7 + WALKOFF_SPEED * (t - WALKOFF_T);
+// How far right the edge of the screen is, so we know when he has left it.
+const screenEdge = f => viewport.w / 2 / f.cam.s + 1.5;
 
 export function updateMoonwalk(f, dt) {
   const eva = f.m.eva;
   eva.t += dt;
   closeUp(f, eva, dt, 12);   // move in close enough to see the astronaut, and stay there afterwards
-  if (f.ship.landed !== 'moon' || eva.t >= EVA_LEN) f.m.eva = null;   // called off if the lander leaves
-  else if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(f); }
+  if (f.ship.landed !== 'moon') { f.m.eva = null; return; }   // called off if the lander leaves
+  if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(f); }
+  if (eva.t >= WALKOFF_T && eva.gone === undefined && walkoffX(eva.t) > screenEdge(f)) eva.gone = eva.t;
+  if (eva.gone !== undefined && eva.t - eva.gone >= FADE_DELAY + FADE_LEN) { f.m.eva = null; f.m.wantMinigame = 'alien-cave'; }
 }
 
 // Leave a flag standing on the Moon a few metres from the lander.
@@ -49,13 +60,13 @@ function plantFlag(f) {
 // Drawn in chunky squares, standing on the Moon's surface.
 export function drawMoonwalk(f) {
   const ship = f.ship, moon = f.system.at(f.t).body('moon');
-  const t = f.m.eva.t, P = 0.22, a = Math.atan2(ship.y - moon.y, ship.x - moon.x);
+  const eva = f.m.eva, t = eva.t, P = 0.22, a = Math.atan2(ship.y - moon.y, ship.x - moon.x);
   const top = ship.cfg === CFG.LM ? -2.7 : 0;            // where the cabin floor is
   ctx.save();
   ctx.translate(SX(moon.x + Math.cos(a) * moon.radius), SY(moon.y + Math.sin(a) * moon.radius));
   ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);  // ground at y = 0, up is -y
   const guy = (x, yf, right, step, salute) => pixelGuy(x, yf, P, right, step, salute);
-  const out = t > 1 && t < 9.9;
+  const out = t > 1;                                                          // the hatch stays open
   if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
   if (ship.cfg === CFG.LM) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3'); // ladder
   const step = Math.floor(t * 6) % 2, hop = -step * P;
@@ -68,8 +79,11 @@ export function drawMoonwalk(f) {
   }
   else if (t >= 4.5 && t < 5.2) guy(x3, 0, false, 0, false);
   else if (t >= 5.2 && t < 6.4) guy(x3, 0, false, 0, true);
-  else if (t >= 6.4 && t < 8.4) guy(x3 + (x2 - x3) * (t - 6.4) / 2, hop, true, step, false);
-  else if (t >= 8.4 && t < 9.9) { const k = (t - 8.4) / 1.5; guy(x2 + (x1 - x2) * k, top * k, true, step, false); }
+  else if (t >= WALKOFF_T) guy(walkoffX(t), -Math.abs(Math.sin(t * 5)) * 0.5, true, step, false);   // lopes off, bouncing in the low gravity
+  if (eva.gone !== undefined) {                                                  // fade to black: a square far bigger than the screen
+    ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, Math.max(0, (t - eva.gone - FADE_DELAY) / FADE_LEN)).toFixed(3) + ')';
+    ctx.fillRect(-5000, -5000, 10000, 10000);
+  }
   ctx.restore();
 }
 

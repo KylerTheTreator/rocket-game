@@ -38,6 +38,8 @@ Variants are cheap: spread an existing level and override what differs. That is 
 | `drawOnBody(f, body)` | Draw on a body after its own art: a launch pad, a base |
 | `drawShip(f)` | Draw the ship yourself; return true if you did |
 | `drawOverShip(f)` | Draw over the ship: astronauts, effects |
+| `minigame(f)` | Every frame after `update`: return `{ id }` to hand over to a minigame (see `src/minigames/README.md`). The flight waits until it ends |
+| `onMinigameDone(f, result)` | When that minigame ends with a result |
 
 ## Flight state the hooks can use
 
