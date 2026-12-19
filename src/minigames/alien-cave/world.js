@@ -4,16 +4,16 @@
 // the same height all the way, so the rest of the game only has to think about x.
 import { makeSprite, poly, line } from '../kit/pixel.js';
 import { lcg } from '../../lib/math.js';
-import { drawClaws, drawFlag, drawBody, ROCK_SIZES, SPIKE_SIZES } from './art.js';
+import { drawClaws, drawFlag, drawBody, ROCK_SIZES, spikeWidth, HEAD } from './art.js';
 
 export const SURFACE_X0 = -420;        // the surface scenery starts here
 export const LANDER_X = -300;          // the lander, out on the surface
-export const ROVER_X = -34;            // where the rover parks, just outside the cave
+export const ROVER_X = -90;            // where the rover parks, out on the surface in front of the cave
 export const MOUTH_X = 0;              // where the cave starts
-export const CAVE_END = 700;           // and where its rock ends
-export const START_X = 620;            // where the astronaut stops, in the chamber
-export const BODY_X = 650, FLAG_X = 676;
-export const CHAMBER_X = 575;          // the tunnel opens out here
+export const CAVE_END = 960;           // and where its rock ends
+export const START_X = 880;            // where the astronaut stops, in the chamber
+export const BODY_X = 910, FLAG_X = 936;
+export const CHAMBER_X = 835;          // the tunnel opens out here
 
 // How tall the tunnel is at x (the chamber at the far end opens up).
 export const ceilingHeight = x => 42 + 20 * smooth((x - CHAMBER_X) / 32) + 3 * Math.sin(x / 11);
@@ -22,18 +22,39 @@ const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t
 export const FLOOR = 180, STRIP_H = 300;   // the floor's y inside both strips, and their height
 const ROCK = '#3d4252', INTERIOR = '#1b2030', SURF_W = -SURFACE_X0;
 
-// What the player must get over on the way out, from the chamber to the mouth: rocks to hop,
-// and spikes hanging from the roof that you must not hop into. The spacing is uneven but always
-// leaves room to land and run before the next one.
+// What gets in the way on the run out, from the chamber to the mouth: rocks to hop (three
+// heights), spikes hanging from the roof that you must stay low under, and a few puzzles that
+// make you choose how high to hop:
+//   low:       a small rock directly under a short spike, so only a quick low hop clears both
+//   rockSpike: a rock, and a spike right behind it, so a big hop lands you in the spike
+//   spikeRock: a spike, then a rock close behind, so you must wait, then hop at the last moment
+// A hop's height is how long you hold (see index.js). A test plays the seeded course with a
+// bot, so every pattern here has to be possible.
+export const ROCK_SMALL = 0, ROCK_MID = 1, ROCK_TALL = 2;
+const rock = (x, i) => ({ kind: 'rock', x, w: ROCK_SIZES[i][0], h: ROCK_SIZES[i][1] });
+const spike = (x, len) => ({ kind: 'spike', x, w: spikeWidth(len), len });
+// A spike hanging from the roof at x whose tip is `room` above the astronaut's head as he stands.
+const spikeFor = (x, room) => spike(x, Math.round(ceilingHeight(x) - HEAD - room));
+const PATTERNS = {
+  rock: x => [rock(x, ROCK_MID)], tallRock: x => [rock(x, ROCK_TALL)], smallRock: x => [rock(x, ROCK_SMALL)],
+  spike: x => [spikeFor(x, 6)], tightSpike: x => [spikeFor(x, 3)],
+  low: x => [rock(x, ROCK_SMALL), spikeFor(x, 12.5)],
+  rockSpike: x => [rock(x, ROCK_MID), spikeFor(x - 18, 6.5)],
+  tallRockSpike: x => [rock(x, ROCK_TALL), spikeFor(x - 30, 5)],
+  spikeRock: x => [spikeFor(x, 3), rock(x - 26, ROCK_MID)],
+};
+// Easy ones first, the puzzles getting closer together towards the mouth.
+const ORDER = ['rock', 'spike', 'tallRock', 'rockSpike', 'low', 'tightSpike', 'spikeRock', 'tallRockSpike', 'low', 'smallRock', 'rockSpike', 'spikeRock', 'tallRock'];
 export function makeCourse() {
   const rnd = lcg(2109), list = [];
-  let x = START_X - 50;
-  while (x > 60) {
-    if (rnd() < 0.5) { const i = Math.floor(rnd() * SPIKE_SIZES.length), [w, len] = SPIKE_SIZES[i]; list.push({ kind: 'spike', x, w, len, idx: i }); }
-    else { const i = Math.floor(rnd() * ROCK_SIZES.length), [w, h] = ROCK_SIZES[i]; list.push({ kind: 'rock', x, w, h, idx: i }); }
-    x -= 46 + rnd() * 22;
+  let x = START_X - 56;
+  for (const name of ORDER) {
+    const part = PATTERNS[name](Math.round(x));
+    if (Math.min(...part.map(o => o.x)) < 70) break;
+    list.push(...part);
+    x = Math.min(...part.map(o => o.x)) - (52 + rnd() * 20);
   }
-  return list;
+  return list.sort((a, b) => b.x - a.x);
 }
 
 // Draw the whole world into two big pictures (the cave, and the surface in front of it) that the

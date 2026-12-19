@@ -71,3 +71,13 @@ export function blit(ctx, spr, x, y, flip = false, alpha = 1) {
   ctx.drawImage(spr.cv, -spr.ax, -spr.ay);
   ctx.restore();
 }
+
+// Like blit, but turned by rot (radians) about a point `pivot` pixels above the sprite's origin.
+export function blitRot(ctx, spr, x, y, rot, flip = false, pivot = 0) {
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y - pivot));
+  ctx.rotate(rot);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(spr.cv, -spr.ax, -spr.ay + pivot);
+  ctx.restore();
+}

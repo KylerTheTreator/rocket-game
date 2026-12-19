@@ -2,10 +2,12 @@
 // ../kit/pixel.js). Everything is made of original shapes: an astronaut, a glossy black creature
 // with a swept-back head, a lander, rocks, and the things lying about in the cave.
 import { makeSprite, poly, line, ellipse, rrect } from '../kit/pixel.js';
+import { bakeMech } from './mech.js';
 
 // What gets in the way, in pixels: rocks on the floor [width, height], and rock spikes hanging
 // from the roof [width, length]. A spike's tip is low enough that hopping into it hurts.
-export const ROCK_SIZES = [[9, 6], [14, 9], [18, 12]], SPIKE_SIZES = [[6, 8], [8, 11], [9, 14]];
+export const ROCK_SIZES = [[6, 5], [9, 9], [11, 14]], SPIKE_LENS = Array.from({ length: 17 }, (_, i) => i + 4);   // 4 to 20
+export const spikeWidth = len => Math.round(len * 0.55) + 2;
 export const HEAD = 24;   // how tall the astronaut stands, for bumping his head
 
 const SUIT = '#f1f3f8', SUIT_SHADE = '#bcc4d4', INK = '#262c3a';
@@ -179,78 +181,6 @@ export function drawClaws(L, x, y, rnd) {
 }
 
 
-// ---------- the rover, and the loader it turns into ----------
-// One drawing that morphs: k = 0 is a lunar rover with the astronaut at the wheel, k = 1 is a
-// walking cargo-loader frame (a gentle parody of the one in the sequel) with its claw arms out
-// and the astronaut sitting in a cage. p swings the arm into a punch.
-
-const ORANGE = '#e08a1e', ORANGE_DARK = '#8f4f0c', STEEL = '#9aa1b0', IRON = '#2a2f3a';
-const mix = (a, b, t) => a + (b - a) * t;
-
-function drawWheel(L, x, y, r, spin) {
-  L.shape(ellipse(x, y, r, r), { fill: '#20232c', ol: '#0b0d12', olw: 1 });
-  L.shape(ellipse(x, y, r * 0.55, r * 0.55), { fill: '#7b8396' });
-  for (let i = 0; i < 3; i++) {
-    const a = spin + i * Math.PI / 3, dx = Math.cos(a) * r * 0.9, dy = Math.sin(a) * r * 0.9;
-    L.shape(line([x - dx, y - dy, x + dx, y + dy]), { line: '#566075', lw: 0.8 });
-  }
-}
-
-// The pilot: helmet and shoulders, sitting with the middle of the helmet at (x, y).
-function drawPilot(L, x, y) {
-  L.shape(rrect(x - 3.4, y + 3, 7, 7, 2.5), { fill: SUIT, ol: INK });
-  L.shape(ellipse(x, y, 4.5, 4.3), { fill: SUIT, ol: INK });
-  L.shape(ellipse(x + 1.9, y, 3, 2.5), { fill: '#d9a520', ol: '#6b4a0a', olw: 1 });
-  L.rect(x - 3.9, y + 0.5, 1.3, 2, SUIT_SHADE);
-}
-
-export function drawMachine(L, { k = 0, p = 0, driver = true, spin = 0, sparks = 0 }) {
-  const torsoTop = mix(-13, -41, k), torsoH = mix(6, 16, k), torsoW = mix(34, 18, k), torsoX = mix(-17, -9, k);
-  const hipY = torsoTop + torsoH - 3, steelOrOrange = k < 0.5 ? '#b9bfcc' : ORANGE;
-  const front = [mix(12, 9, k), mix(-5, -3, k)], rear = [mix(-12, -8, k), mix(-5, -3, k)], r = mix(5, 3, k);
-  // arms: from the shoulder (upper, then lower), measured from straight down, forward positive
-  const sh = [mix(-2, 8, k), mix(-14, -37, k)];
-  const a1 = mix(2.2, 0.7, k) + p * 0.7, a2 = mix(2.4, 0.9, k) + p * 0.75;
-  const el = [sh[0] + Math.sin(a1) * 9, sh[1] + Math.cos(a1) * 9], hand = [el[0] + Math.sin(a2) * 10, el[1] + Math.cos(a2) * 10];
-  const arm = () => {
-    L.shape(line([sh[0], sh[1], el[0], el[1], hand[0], hand[1]]), { line: ORANGE, lw: 3.4, ol: ORANGE_DARK });
-    L.shape(ellipse(el[0], el[1], 2, 2), { fill: IRON });
-    const dx = Math.sin(a2), dy = Math.cos(a2);
-    for (const side of [-0.45, 0.45]) {                      // the two claw prongs
-      const ca = a2 + side, cx = hand[0] + Math.sin(ca) * 6.5, cy = hand[1] + Math.cos(ca) * 6.5;
-      L.shape(line([hand[0] + dx, hand[1] + dy, cx, cy]), { line: STEEL, lw: 2, ol: IRON });
-    }
-    L.shape(ellipse(hand[0], hand[1], 2.3, 2.3), { fill: IRON });
-  };
-  // legs unfold from the wheels (at k = 0 the wheels just sit under the body)
-  if (k > 0.12) {
-    for (const [foot, hx] of [[rear, -3], [front, 4]]) {
-      const kneeX = mix(hx, foot[0], 0.5) - 3 * k, kneeY = mix(hipY, foot[1], 0.5);
-      L.shape(line([hx, hipY, kneeX, kneeY, foot[0], foot[1]]), { line: ORANGE, lw: 3.6, ol: ORANGE_DARK });
-      L.shape(ellipse(kneeX, kneeY, 2, 2), { fill: IRON });
-    }
-    L.shape(rrect(rear[0] - 5, -3, 11, 3, 1), { fill: IRON, ol: '#0b0d12', olw: 1 });
-    L.shape(rrect(front[0] - 5, -3, 11, 3, 1), { fill: IRON, ol: '#0b0d12', olw: 1 });
-  }
-  drawWheel(L, rear[0], rear[1], r, spin); drawWheel(L, front[0], front[1], r, spin);
-  // the antenna and its dish fold into the back as it rises
-  if (k < 0.6) { L.shape(line([-15, -13, -15, mix(-27, -20, k)]), { line: STEEL, lw: 1, ol: IRON, olw: 1 }); L.shape(ellipse(-15, mix(-28, -21, k), 3.4, 1.8), { fill: '#e7eaf0', ol: IRON, olw: 1 }); }
-  // body: a flat chassis that grows into a caged torso
-  L.shape(rrect(torsoX, torsoTop, torsoW, torsoH, 3), { fill: k > 0.55 ? '#1a1d26' : steelOrOrange, ol: k > 0.5 ? ORANGE_DARK : INK });
-  if (k < 0.5) L.rect(-8, -9, 12, 3, '#d9a520');
-  if (driver) drawPilot(L, mix(0, 1, k), mix(-24, -35, k));
-  if (k < 0.5) L.shape(line([8, -13, 11, -21]), { line: STEEL, lw: 1, ol: IRON, olw: 1 });      // steering bar
-  if (k > 0.3) {                                                                           // the cage and the roof
-    const cx0 = torsoX + 1, cx1 = torsoX + torsoW - 1;
-    L.shape(line([cx0, torsoTop + torsoH - 1, cx0, torsoTop - 3, cx1, torsoTop - 3, cx1, torsoTop + torsoH - 1]), { line: ORANGE, lw: 1.6, ol: ORANGE_DARK, olw: 1.4 });
-    for (let i = 1; i < 4; i++) L.shape(line([cx0 + (cx1 - cx0) * i / 4, torsoTop - 3, cx0 + (cx1 - cx0) * i / 4, torsoTop + torsoH - 1]), { line: STEEL, lw: 0.8 });
-    L.shape(rrect(torsoX - 3, torsoTop + 3, 3, 10, 1), { fill: STEEL, ol: IRON, olw: 1 });                // exhaust stack
-    L.shape(ellipse(cx1 - 2, torsoTop - 5, 1.8, 1.4), { fill: '#ffd24a', ol: ORANGE_DARK, olw: 1 });      // warning light
-  }
-  if (k > 0.2) arm();
-  for (let i = 0; i < sparks; i++) L.rect(Math.round(sh[0] - 6 + ((i * 7) % 13)), Math.round(-4 - ((i * 11) % 36)), 1.4, 1.4, i % 2 ? '#fff2a8' : '#ffb347');
-}
-
 // ---------- fallen, slashed, dead ----------
 
 function drawSlash(L) {
@@ -263,27 +193,23 @@ function drawSlash(L) {
 
 export function bakeArt(makeCanvas) {
   const sprite = (w, h, ax, ay, draw) => makeSprite(makeCanvas, w, h, ax, ay, L => L.at(ax, ay, {}, () => draw(L)));
-  const art = { astro: {}, beast: {}, rocks: [], spikes: [], rover: {}, machine: [], punch: [] };
+  const art = { astro: {}, beast: {}, rocks: [], spikes: {}, rover: {}, mech: null };
   for (const name of ASTRO_POSES) art.astro[name] = sprite(34, 38, 16, 34, L => drawAstro(L, name));
   const BEAST_S = 1.2;
   const beast = (name, o) => { art.beast[name] = sprite(70, 52, 46, 48, L => L.at(0, 0, { s: BEAST_S }, () => drawBeast(L, o))); };
   beast('run0', { phase: 0, mouth: 0.6 }); beast('run1', { phase: 1, mouth: 0.6 });
   beast('lunge', { phase: 0, mouth: 1, reach: true });
+  art.beast.rear = sprite(70, 52, 46, 48, L => L.at(0, 0, { s: BEAST_S, rot: -0.55 }, () => drawBeast(L, { phase: 1, mouth: 1 })));   // rearing up, hissing
   art.beast.hit = sprite(70, 52, 46, 48, L => L.at(0, 0, { s: BEAST_S, rot: -0.3 }, () => drawBeast(L, { phase: 1, mouth: 1 })));
   art.beast.dead = sprite(70, 52, 46, 50, L => L.at(0, -35 * BEAST_S, { s: BEAST_S, rot: Math.PI, flip: true }, () => drawBeast(L, { phase: 1, mouth: 0.8, reach: true })));   // on its back, legs in the air
   // the astronaut tipping over, forwards, in three steps (the last is lying flat)
   [0.5, 1.05, 1.5].forEach((rot, i) => { art.astro['fall' + (i + 1)] = sprite(56, 60, 14, 52, L => L.at(0, -5 * Math.sin(rot), { rot }, () => drawAstro(L, 'stumble'))); });
   art.slash = sprite(26, 26, 13, 13, drawSlash);
   art.lander = sprite(60, 46, 30, 44, drawLander);
-  for (const [w, h] of ROCK_SIZES) art.rocks.push({ w, h, ...sprite(w + 6, h + 6, (w + 6) / 2, h + 3, L => drawRock(L, w, h)) });
-  for (const [w, len] of SPIKE_SIZES) art.spikes.push({ w, len, ...sprite(w + 6, len + 6, (w + 6) / 2, 2, L => drawSpike(L, w, len)) });
+  for (const [w, h] of ROCK_SIZES) art.rocks.push({ ...sprite(w + 6, h + 6, (w + 6) / 2, h + 3, L => drawRock(L, w, h)), w, h });
+  for (const len of SPIKE_LENS) { const w = spikeWidth(len); art.spikes[len] = { w, len, ...sprite(w + 6, len + 6, (w + 6) / 2, 2, L => drawSpike(L, w, len)) }; }
   art.earth = sprite(18, 18, 9, 9, drawEarth);
-  // The rover (empty, or driving with its wheels in one of two positions), then the machine as it
-  // turns into the loader in six steps, and the loader's punch in three.
-  const mach = (o, w = 72, h = 64) => sprite(w, h, 30, 60, L => drawMachine(L, o));
-  art.rover.empty = mach({ driver: false }); art.rover.drive0 = mach({ spin: 0 }); art.rover.drive1 = mach({ spin: 0.5 });
-  [0, 0.2, 0.4, 0.6, 0.8, 1].forEach((k, i) => { art.machine.push(mach({ k, sparks: i > 0 && i < 5 ? 6 : 0 })); });
-  [0.35, 0.75, 1].forEach(p => art.punch.push(mach({ k: 1, p })));
+  art.mech = bakeMech(makeCanvas); art.rover = art.mech.rover;
   // The lamp's beam: a wide pale cone with a brighter one inside it.
   art.beam = makeSprite(makeCanvas, 62, 34, 0, 8, L => {
     L.shape(poly([0, 8, 57, 29, 57, 6]), { fill: '#fff0a0', alpha: 0.3 });

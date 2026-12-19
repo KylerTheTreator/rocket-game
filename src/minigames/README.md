@@ -46,15 +46,19 @@ A level gets two optional hooks (see `src/levels/README.md`):
 
 A run through a lava tube, with no text anywhere: it all has to read from the pictures.
 
-`art.js` bakes the sprites (astronaut, creature, rocks, roof spikes, the rover and the loader it
-becomes), `world.js` builds the one long line of ground (lander, rover's parking place, cave
-mouth, tunnel, chamber) and the obstacle course, and `index.js` has the phases:
+- `art.js` bakes the sprites (astronaut, creature, rocks, roof spikes, the lander and so on).
+- `mech.js` is the rover and the loader suit it turns into: one rig that morphs (the chassis tips up on its rear wheels into the torso, two-bone legs unfold, the arms swing out), and the loader's moves (guard, jab, overhand hook, reach, clamp, lift, slam, hurt, victory), each baked into a row of frames. `clawAt` says where the claw is for a frame, so the fight can hold the creature in it.
+- `world.js` builds the one long line of ground (lander, rover's parking place, cave mouth, tunnel, chamber) and the obstacle course.
+- `finale.js` is the fight outside the cave. Everything in it is a function of the time since the cut (`finaleAt(g, t)`), with nothing stored, so it plays the same every time and a test can check any moment.
+- `index.js` has the phases and the numbers (speeds, hop height, gaps) as constants at the top.
 
-1. `park`: the rover pulls up outside the cave, he climbs out and walks in (cut 2, after the
-   Moon walk's drive-off, which Apollo draws in `src/levels/apollo/scenes.js`).
-2. `walk` and `look`: he reaches the body and the flag in the chamber (cut 3), then `charge`: it comes out of the dark.
-3. `run`: the whole chase is in the cave. Tap to hop the rocks on the floor; do not hop into the spikes hanging from the roof (stay low under them). Hitting either slows you down. `caught` plays the slash and the fall, then restarts the run.
-4. `exit`: out of the cave he boards the rover, which turns into a loader and knocks the creature
-   away. Then `limp`: a cut to him limping to the lander and climbing in.
+The phases:
 
-The numbers (speeds, hop height, gaps, finale timings) are constants at the top of `index.js`.
+1. `park`: the rover pulls up out on the surface, he climbs out and walks in (the cut before it, the rover dropping from behind the lander and driving off, is drawn by Apollo in `src/levels/apollo/scenes.js`).
+2. `walk` and `look`: he reaches the body and the flag in the chamber, then `charge`: it comes out of the dark.
+3. `run`: the whole chase is in the cave. Tap to hop; **how long you hold is how high you hop** (a tap is a low hop, holding all the way the highest). Floor rocks come in three heights; spikes hang from the roof, so hopping too high under one hangs you up. The course (`makeCourse`) is a designed sequence of puzzles: a rock with a spike right behind it, a spike then a rock, a small rock directly under a short spike (only a quick low hop clears both). Hitting anything slows you down. `caught` plays the slash and the topple, then restarts the run.
+4. `exit`: a cut to a wide shot outside. He sprints to the rover and dives in, the creature pounces on it, the rover unfolds into the loader and throws it off, and they fight (a jab, a hit that hurts the suit, a grab, a lift and a slam, and a last swing that sends it flying).
+5. `limp`: a cut to him limping to the lander and climbing in.
+
+`tests/helpers/cave-bot.js` is a player that tries hops on a copy of the astronaut before making one,
+so a test can check that the course can be won. Any change to a pattern in `world.js` must keep it passable.
