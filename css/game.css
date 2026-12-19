@@ -38,3 +38,9 @@ body.menu .btn, body.menu #top { visibility: hidden; }
         -webkit-tap-highlight-color: transparent; }
 .card:active { background: rgba(255,255,255,.25); }
 .card b { display: block; font-size: 18px; margin-bottom: 4px; }
+
+/* During a minigame the flight's buttons are hidden; Exit shows only when it was started from the menu. */
+body.minigame .btn, body.minigame #top { visibility: hidden; }
+#mgExit { display: none; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 64px; }
+body.minigame.standalone #mgExit { display: flex; visibility: visible; }
+#menu .section { margin: 10px 0 0; font-size: 14px; color: rgba(255,255,255,.7); }

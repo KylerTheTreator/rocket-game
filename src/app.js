@@ -7,6 +7,7 @@ import { drawScene } from './render/scene.js';
 import { attachControls, createButtonSync } from './ui/controls.js';
 import { buildMenu } from './ui/menu.js';
 import { LEVELS } from './levels/index.js';
+import { MINIGAMES } from './minigames/index.js';
 
 export function createApp(doc, win) {
   const canvas = doc.getElementById('c'), top = doc.getElementById('top');
@@ -18,8 +19,11 @@ export function createApp(doc, win) {
     flight: null,
     input: { left: false, right: false, thrust: false },
     menuOpen: true,
+    // A minigame takes over the screen while it runs, and the flight waits. { def, g, onDone }
+    minigame: null,
+    mgInput: { pressed: false, held: false },
     // Start a level from the beginning.
-    start(level) { app.level = level; app.flight = createFlight(level); },
+    start(level) { app.minigame = null; app.setBody(); app.level = level; app.flight = createFlight(level); },
     restart() { app.start(app.level); },
     setMenu(open) {
       app.menuOpen = open;
@@ -27,10 +31,50 @@ export function createApp(doc, win) {
       const input = app.input;
       input.left = input.right = input.thrust = false;
     },
+    // Run a minigame (see src/minigames/README.md). onDone(result) is called when it ends with a
+    // result; without it the minigame was started from the menu and ends back there.
+    startMinigame(def, onDone) {
+      app.minigame = { def, g: def.create({ makeCanvas }), onDone: onDone || null };
+      app.mgInput.pressed = app.mgInput.held = false;
+      app.setBody();
+    },
+    endMinigame(result) {
+      const { onDone } = app.minigame;
+      app.minigame = null; app.setBody();
+      if (onDone) { app.fade = 1; onDone(result); } else app.setMenu(true);
+    },
+    exitMinigame() { if (app.minigame && !app.minigame.onDone) app.endMinigame(null); },
+    // The page's look follows what is running (the flight's buttons hide during a minigame).
+    setBody() {
+      doc.body.classList.toggle('minigame', !!app.minigame);
+      doc.body.classList.toggle('standalone', !!app.minigame && !app.minigame.onDone);
+    },
+    fade: 0,   // black over the flight, easing away: the way back from a minigame
     // Move on by dt seconds of real time. Nothing moves while the menu is open.
-    step(dt) { if (!app.menuOpen) update(app.flight, app.input, dt); },
-    render() { syncButtons(app.flight); drawScene(app.flight, top.getBoundingClientRect()); },
+    step(dt) {
+      if (app.menuOpen) return;
+      const mg = app.minigame;
+      if (mg) {
+        mg.def.update(mg.g, dt, app.mgInput);
+        app.mgInput.pressed = false;
+        const result = mg.def.result(mg.g);
+        if (result) app.endMinigame(result);
+        return;
+      }
+      update(app.flight, app.input, dt);
+      app.fade = Math.max(0, app.fade - dt * 2);
+      // A level can ask for a minigame, e.g. after a Moon walk.
+      const ask = app.level.minigame && app.level.minigame(app.flight);
+      if (ask) app.startMinigame(MINIGAMES.find(m => m.id === ask.id), result => app.level.onMinigameDone?.(app.flight, result));
+    },
+    render() {
+      const mg = app.minigame;
+      if (mg) { mg.def.draw(mg.g, ctx, win.innerWidth, win.innerHeight); return; }
+      syncButtons(app.flight); drawScene(app.flight, top.getBoundingClientRect());
+      if (app.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, app.fade)})`; ctx.fillRect(0, 0, win.innerWidth, win.innerHeight); }
+    },
   };
+  const makeCanvas = (w, h) => { const e = doc.createElement('canvas'); e.width = w; e.height = h; return e; };
   const syncButtons = createButtonSync(doc);
 
   // The canvas matches the screen's real pixels; drawing is in CSS pixels.
@@ -45,7 +89,8 @@ export function createApp(doc, win) {
   resize();
 
   attachControls(app, doc, win);
-  buildMenu(doc, LEVELS, level => { app.start(level); app.setMenu(false); });
+  buildMenu(doc, LEVELS, level => { app.start(level); app.setMenu(false); },
+            MINIGAMES, def => { app.startMinigame(def); app.setMenu(false); });
   app.start(LEVELS[0]);   // shown behind the menu
   return app;
 }

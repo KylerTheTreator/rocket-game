@@ -54,7 +54,7 @@ test('the menu has a card for every level, and a card starts its level', () => {
   const dom = fakeDom();
   const app = createApp(dom.document, dom.window);
   const cards = dom.el('menu').children;
-  assert.deepEqual(cards.map(c => c.dataset.level), LEVELS.map(l => l.id));
+  assert.deepEqual(cards.filter(c => c.dataset.level).map(c => c.dataset.level), LEVELS.map(l => l.id));
   dom.fire(cards[1].id, 'click');
   assert.equal(app.level, LEVELS[1]);
   assert.equal(app.menuOpen, false);

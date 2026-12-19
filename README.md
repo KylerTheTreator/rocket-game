@@ -42,13 +42,14 @@ src/engine/           everything that isn't about a particular mission
 src/worlds/           places to fly: Earth and the Moon, the Sun and Mars, their look and surfaces
 src/vehicles/         craft to fly: the Saturn V and Apollo spacecraft, the Ares Mars ship
 src/levels/           missions; see src/levels/README.md to add one
+src/minigames/        short silly games that take over the screen; see src/minigames/README.md
 src/render/           drawing: the world, craft, paths, air effects, the HUD
 src/ui/               on-screen buttons, keys, touch, and the menu
 tests/                node:test suites
 ```
 
 The engine knows nothing about Apollo. A level brings a world, a vehicle and hooks for its own
-rules, goals and cutscenes, so new missions (Mars, minigames) are new files rather than edits
+rules, goals and cutscenes, so new missions and minigames are new files rather than edits
 to the engine.
 
 Units are metres and seconds, y is up, and the primary body sits at the origin.
