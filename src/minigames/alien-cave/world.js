@@ -47,20 +47,18 @@ const PATTERNS = {
   twin: x => [rock(x, ROCK_MID), rock(x - 32, ROCK_MID)],
   steps: x => [rock(x, ROCK_SMALL), rock(x - 28, ROCK_TALL)],
   sandwich: x => [spikeFor(x + 20, 6), rock(x, ROCK_MID), spikeFor(x - 20, 6)],
-  spikeRun: x => [spikeFor(x, 6), spikeFor(x - 22, 4), spikeFor(x - 44, 6)],
 };
 // Easy ones first, the puzzles getting closer together towards the mouth.
 const ORDER = [
   'rock', 'spike', 'twin', 'tallRock', 'rockSpike', 'smallRock', 'tightSpike', 'spikeRock', 'steps',
-  'tallRockSpike', 'rock', 'spikeRun', 'twin', 'rockSpike', 'sandwich', 'spikeRock', 'smallRock', 'tallRock',
-  'tightSpike', 'steps', 'rockSpike', 'sandwich', 'spikeRock', 'tallRockSpike', 'twin', 'tallRock',
+  'tallRockSpike', 'rock', 'sandwich', 'smallRock', 'rock', 'spikeRock', 'tallRock', 'rockSpike', 'smallRock', 'rock', 'smallRock',
 ];
 export function makeCourse() {
   const rnd = lcg(2109), list = [];
   let x = START_X - 56;
   for (const name of ORDER) {
     const part = PATTERNS[name](Math.round(x));
-    if (Math.min(...part.map(o => o.x)) < 70) break;
+    if (Math.min(...part.map(o => o.x)) < 30) break;   // leave a short clear run to the mouth
     list.push(...part);
     x = Math.min(...part.map(o => o.x)) - (40 + rnd() * 14);
   }
@@ -70,7 +68,7 @@ export function makeCourse() {
 // Draw the whole world into two big pictures (the cave, and the surface in front of it) that the
 // game then slides past the screen.
 export function bakeWorld(makeCanvas) {
-  const tunnelX0 = -16;
+  const tunnelX0 = -24;
   const tunnel = makeSprite(makeCanvas, CAVE_END - tunnelX0, STRIP_H, -tunnelX0, FLOOR, L => L.at(-tunnelX0, 0, {}, () => drawTunnel(L)));
   const surface = makeSprite(makeCanvas, SURF_W + 4, STRIP_H, -SURFACE_X0, FLOOR, L => L.at(-SURFACE_X0, 0, {}, () => drawSurface(L)));
   return { tunnel, surface };
@@ -93,26 +91,83 @@ function drawSurface(L) {
     L.rect(x, y, w, 2, '#80879a'); L.rect(x + 1, y - 1, w - 2, 1, '#80879a'); L.rect(x + 1, y + 2, w - 2, 1, '#80879a');
   }
   for (let i = 0; i < 160; i++) L.rect(SURFACE_X0 + Math.floor(rnd() * SURF_W), FLOOR + 5 + Math.floor(rnd() * 110), 1 + (i % 3), 1, rnd() < 0.5 ? '#bcc2cc' : '#8e95a2');
+  // fallen rock in front of the mouth (its own seed)
+  const rb = lcg(7719);
+  for (const [bx, r] of [[-20, 4], [-27, 6], [-44, 3], [-61, 5], [-33, 2.5]]) {
+    const w = r * (1.1 + rb() * 0.4), o = [];
+    for (let a = 0; a < 8; a++) o.push(bx + Math.cos(a * Math.PI / 4) * w, FLOOR - r * 0.55 + Math.sin(a * Math.PI / 4) * r * 0.6);
+    L.shape(poly(o), { fill: '#7e8597' });
+    L.shape(line([o[8], o[9], o[10], o[11], o[12], o[13]]), { line: '#b9c0cf', lw: 1 });
+    L.rect(Math.round(bx - w), FLOOR, Math.round(w * 2), 1, '#5f6677');
+  }
+}
+
+// The hill the cave is cut into, as its height above the floor at x: it starts as the roof of the
+// mouth, curls out into a rounded lip, and then climbs away to the right, lumpy, until it is out of
+// the top of the picture. (Its own seed, so the rest of the scenery stays where it was.)
+const LIP_X = -12;                       // where the lip ends, out over the mouth
+const HILL = [[-12, 39], [-14, 44], [-12, 50], [-6, 58], [4, 71], [18, 92], [40, 120], [68, 150], [100, 178], [124, 192]];
+function hillHeight(x) {
+  let i = 0; while (i < HILL.length - 2 && x > HILL[i + 1][0]) i++;
+  const [x0, y0] = HILL[i], [x1, y1] = HILL[i + 1];
+  return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+}
+function hillOutline() {
+  const rnd = lcg(7717), pts = [];
+  for (let x = LIP_X; x <= 124; x += 3) {
+    const lump = x < 0 ? 0 : (Math.sin(x * 0.31) * 1.6 + (rnd() - 0.5) * 2.2) * Math.min(1, x / 12);
+    pts.push(x, FLOOR - hillHeight(x) - lump);
+  }
+  return pts;
+}
+
+function drawMouth(L, outline) {
+  const rnd = lcg(7718);
+  // a lit band under the outline, and the rim of the lip
+  const band = []; for (let i = 0; i < outline.length; i += 2) band.push(outline[i], outline[i + 1] + 4 + (i % 4));
+  L.shape(poly([...outline, ...band.reverse()]), { fill: '#505873' });
+  L.shape(line(outline), { line: '#8d96b3', lw: 1.2 });
+  // strata: faint lines that follow the slope
+  for (let k = 1; k <= 4; k++) {
+    const s = []; for (let i = 0; i < outline.length; i += 4) s.push(outline[i] + k * 2, outline[i + 1] + 10 * k + Math.sin(i + k) * 1.5);
+    L.shape(line(s), { line: k % 2 ? '#353a4a' : '#474e63', lw: 1 });
+  }
+  // boulders sitting in the slope: dark lumps with a lit top edge
+  for (let i = 0; i < 9; i++) {
+    const x = 2 + rnd() * 100, y = FLOOR - hillHeight(x) + 6 + rnd() * 26, r = 3 + rnd() * 4;
+    const o = []; for (let a = 0; a < 8; a++) o.push(x + Math.cos(a * Math.PI / 4) * r * (0.8 + rnd() * 0.4), y + Math.sin(a * Math.PI / 4) * r * 0.75 * (0.8 + rnd() * 0.4));
+    L.shape(poly(o), { fill: '#454b5f' });
+    L.shape(line([o[10], o[11], o[12], o[13], o[14], o[15]]), { line: '#5f6783', lw: 1 });
+  }
+  // under the lip: cracks, and chips of rock hanging at the edge
+  L.shape(line([LIP_X + 3, FLOOR - 40, LIP_X + 4, FLOOR - 34, LIP_X + 3, FLOOR - 31]), { line: '#232838', lw: 1 });
+  L.shape(poly([LIP_X + 6, FLOOR - 41, LIP_X + 9, FLOOR - 41, LIP_X + 8, FLOOR - 36]), { fill: '#454b5f' });
 }
 
 function drawTunnel(L) {
   const rnd = lcg(4242), top = x => FLOOR - ceilingHeight(x);
-  // the rock the cave is cut into, with a cliff at the mouth
-  L.shape(poly([-14, FLOOR + 2, -11, 70, -3, 14, 5, 0, CAVE_END + 4, 0, CAVE_END + 4, STRIP_H, -14, STRIP_H]), { fill: ROCK });
-  L.shape(line([-14, FLOOR, -11, 70, -3, 14, 5, 0]), { line: '#c0c6d2', lw: 1.4 });
+  // the rock the cave is cut into: a hill, with the mouth under its rounded lip
+  const outline = hillOutline();
+  L.shape(poly([...outline, 124, 0, CAVE_END + 4, 0, CAVE_END + 4, STRIP_H, LIP_X, STRIP_H]), { fill: ROCK });
+  // the ground outside runs on under the rock, so below the floor the edge is a slope, not a wall
+  const under = STRIP_H - FLOOR - 2;
+  L.shape(poly([LIP_X, FLOOR + 2, LIP_X + under, STRIP_H, LIP_X, STRIP_H]), { fill: '#979da9' });
+  L.shape(poly([LIP_X, FLOOR + 2, LIP_X + 14, FLOOR + 16, LIP_X, FLOOR + 16]), { fill: '#a8aeb9' });
+  L.shape(line([LIP_X, FLOOR + 2, LIP_X + under, STRIP_H]), { line: '#5f6677', lw: 1.2 });
   for (let i = 0; i < 1700; i++) {
     const x = Math.floor(rnd() * (CAVE_END + 4)), y = Math.floor(rnd() * STRIP_H);
-    if (x > 6 && (y < top(x) - 4 || y > FLOOR + 10)) L.rect(x, y, 1 + (i % 4), 1 + (i % 2), ['#4a5064', '#2d313f', '#565d72'][i % 3]);
+    if (x > 6 && ((y < top(x) - 4 && y > FLOOR - hillHeight(x) + 6) || y > FLOOR + 10)) L.rect(x, y, 1 + (i % 4), 1 + (i % 2), ['#4a5064', '#2d313f', '#565d72'][i % 3]);
   }
   // inside the tunnel
-  const pts = []; for (let x = 0; x <= CAVE_END; x += 4) pts.push(x, top(x));
-  L.shape(poly([...pts, CAVE_END, FLOOR, 0, FLOOR]), { fill: INTERIOR });
+  const pts = []; for (let x = LIP_X; x <= CAVE_END; x += 4) pts.push(x, top(x));
+  L.shape(poly([...pts, CAVE_END, FLOOR, LIP_X, FLOOR]), { fill: INTERIOR });
   for (let i = 0; i < 160; i++) {                                // blotches on the back wall
     const x = Math.round(rnd() * CAVE_END), y = Math.round(top(x) + 4 + rnd() * (ceilingHeight(x) - 8)), w = 4 + Math.floor(rnd() * 10);
     L.rect(x, y, w, 2, '#242a40'); L.rect(x + 1, y - 1, w - 2, 1, '#242a40');
   }
   L.shape(line(pts), { line: '#5b6380', lw: 1.3 });
-  L.rect(0, FLOOR, CAVE_END, 2, '#8a92a8'); L.rect(0, FLOOR + 2, CAVE_END, 3, '#4f566b');
+  L.rect(LIP_X, FLOOR, CAVE_END - LIP_X, 2, '#8a92a8'); L.rect(LIP_X, FLOOR + 2, CAVE_END - LIP_X, 3, '#4f566b');
+  drawMouth(L, outline);
   // Scratches, more and more of them the deeper you go.
   for (let x = 40; x < CAVE_END - 40;) {
     const depth = x / CAVE_END, h = ceilingHeight(x);

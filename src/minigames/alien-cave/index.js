@@ -3,7 +3,8 @@
 // glossy that runs out of the dark. The whole chase is inside the cave: tap to hop the rocks on
 // the floor, and don't hop into the spikes hanging from the roof. If it catches you it slashes
 // you down and the run starts again. Make it out and the rover turns into a loader (a parody of
-// a certain cargo-lifter in the sequel), the astronaut deals with the creature, and limps home.
+// a certain cargo-lifter in the sequel) and the astronaut deals with the creature. Getting back
+// to the lander is not part of this: the Moon walk's own scene (src/levels/apollo) plays that.
 //
 // One minigame with phases (see the contract in ../README.md). Positions are in art pixels along
 // the line described in world.js; the picture is scaled up when drawn. There is no text: it all
@@ -29,7 +30,6 @@ const HOP_BUFFER = 0.1;         // s: a tap just before landing still hops on la
 const STUMBLE_TIME = 0.9;       // s of being slowed after hitting something
 const LOOK_TIME = 1.3, CHARGE_TIME = 0.9, CAUGHT_TIME = 1.8;
 const RUN_END = -10;            // the run is over when he is this far out of the cave mouth
-const LADDER_X = LANDER_X + 19, LIMP_SPEED = 18;
 
 const RUN_LENGTH = START_X - RUN_END;   // for the progress bar
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -50,7 +50,7 @@ function create(env) {
     beastX: 0, beastShow: false, beastLift: 0,
     focus: 0, anchor: 0.45, snap: true,   // what the screen is centred on, and how far across it sits
     fade: 1, fadeTo: 0,
-    deaths: 0, runs: 0, alpha: 1, climb: 0,
+    deaths: 0, runs: 0,
     done: false,
   };
 }
@@ -160,19 +160,7 @@ function startExit(g) {
 function updateExit(g, dt) {
   g.fin = finaleAt(g, g.t);
   if (g.t >= FT.fade) g.fadeTo = 1;
-  if (g.t >= FT.end) { go(g, 'limp'); g.x = LANDER_X + 100; g.face = -1; g.h = 0; g.hidden = false; g.fadeTo = 0; g.climb = 0; g.fin = null; }
-}
-
-// Cut to the lander: he limps up to it, climbs in, and the minigame is over.
-function updateLimp(g, dt) {
-  if (g.x > LADDER_X) { g.x = Math.max(LADDER_X, g.x - LIMP_SPEED * dt); return; }
-  g.climb += dt;
-  const c = g.climb;
-  if (c < 1.1) { g.x = LADDER_X - 6 * (c / 1.1); g.h = 13 * (c / 1.1); }
-  else if (c < 1.5) { const k = (c - 1.1) / 0.4; g.x = LADDER_X - 6 - 6 * k; g.h = 13 + 7 * k; g.alpha = 1 - k; }
-  else g.alpha = 0;
-  if (c > 2) g.fadeTo = 1;
-  if (c > 2.7) g.done = true;
+  if (g.t >= FT.end) g.done = true;               // black: the Moon walk's scene takes it from here
 }
 
 // ---------- the phases ----------
@@ -186,12 +174,11 @@ function update(g, dt, input) {
     case 'run': updateRun(g, dt, input); break;
     case 'caught': updateCaught(g, dt); break;
     case 'exit': updateExit(g, dt); break;
-    case 'limp': updateLimp(g, dt); break;
   }
   // Where the screen is centred, and how far across the astronaut is held.
   let want = 0.5;
   g.focus = g.x;
-  if (g.phase === 'park') { g.focus = ROVER_X + 14; want = 0.45; }
+  if (g.phase === 'park') { g.focus = ROVER_X + 46; want = 0.5; }   // the rover and the cave mouth in one picture
   else if (g.phase === 'walk' || g.phase === 'look') want = 0.3;
   else if (g.phase === 'charge' || g.phase === 'run' || g.phase === 'caught') want = 0.52;
   else if (g.phase === 'exit') { g.focus = ROVER_X + 40; want = 0.5; }
@@ -245,7 +232,6 @@ const astroPose = g => {
     case 'look': return 'stand';
     case 'charge': return g.t > 0.1 ? 'up' : 'stand';
     case 'caught': return g.fall <= 0 ? 'stumble' : g.fall < 0.34 ? 'fall1' : g.fall < 0.67 ? 'fall2' : 'fall3';
-    case 'limp': return g.x <= LADDER_X ? 'hop' : Math.floor(g.clock * 2.2) % 2 ? 'limp2' : 'limp';
     default:
       if (g.h > 0) return 'hop';
       if (g.stumble > 0) return 'stumble';
@@ -256,7 +242,7 @@ const astroPose = g => {
 function drawAstronaut(g, ctx, sx, floorY) {
   if (g.hidden) return;
   const x = g.phase === 'caught' ? g.x + g.face * 10 * g.fall : g.x;
-  blit(ctx, g.art.astro[astroPose(g)], sx(x), floorY - g.h, g.face < 0, g.alpha);
+  blit(ctx, g.art.astro[astroPose(g)], sx(x), floorY - g.h, g.face < 0);
 }
 
 // The rover outside the cave, and the loader it becomes.
@@ -269,7 +255,7 @@ function drawVehicle(g, ctx, sx, floorY) {
 }
 
 function drawCreature(g, ctx, sx, floorY) {
-  if (!g.beastShow || g.phase === 'park' || g.phase === 'walk' || g.phase === 'look' || g.phase === 'limp') return;
+  if (!g.beastShow || g.phase === 'park' || g.phase === 'walk' || g.phase === 'look') return;
   const gap = g.beastX - g.x;
   const frame = gap < 16 || g.phase === 'caught' ? 'lunge' : Math.floor(g.clock * 9) % 2 ? 'run1' : 'run0';
   let lift = g.beastLift || 0;
@@ -281,17 +267,9 @@ function drawCreature(g, ctx, sx, floorY) {
   blit(ctx, g.art.beast[frame], sx(g.beastX), floorY - lift, true);
 }
 
-// The claw slash when it catches him, the flash of the punch, and smoke from his damaged suit.
+// The claw slash when it catches him.
 function drawEffects(g, ctx, sx, floorY) {
   if (g.phase === 'caught' && g.t > 0.14 && g.t < 0.5) blit(ctx, g.art.slash, sx(g.x) - g.face * 2, floorY - 15, g.face < 0, 1 - (g.t - 0.14) / 0.36);
-  if (g.phase === 'limp' && g.x > LADDER_X) {                      // smoke from the backpack
-    for (let i = 0; i < 4; i++) {
-      const k = (g.clock * 0.9 + i / 4) % 1;
-      ctx.globalAlpha = 0.7 * (1 - k); ctx.fillStyle = '#9aa1b0';
-      ctx.fillRect(Math.round(sx(g.x) + 7 + Math.sin(g.clock * 3 + i * 2) * 1.5), Math.round(floorY - 18 - k * 16), 2, 2);
-    }
-    ctx.globalAlpha = 1;
-  }
 }
 
 // The cave is dark: everything outside the pool of light round the astronaut is dimmed, in

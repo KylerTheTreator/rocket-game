@@ -58,7 +58,7 @@ The phases:
 2. `walk` and `look`: he reaches the body and the flag in the chamber, then `charge`: it comes out of the dark.
 3. `run`: the whole chase is in the cave. Tap to hop; **how long you hold is how high you hop** (a tap is a low hop, holding all the way the highest). Floor rocks come in three heights; spikes hang from the roof, so hopping too high under one hangs you up. The course (`makeCourse`) is a designed sequence of puzzles: a rock with a spike right behind it, a spike then a rock, two rocks close together, a rock with a spike on either side, a run of spikes (never a rock and a spike at the same spot). Hitting anything slows you down. `caught` plays the slash and the topple, then restarts the run.
 4. `exit`: a cut to a wide shot outside. He sprints to the rover and dives in, the creature pounces on it, the rover unfolds into the loader and throws it off, and they fight (a jab, a hit that hurts the suit, a grab, a lift and a slam, and a last swing that sends it flying).
-5. `limp`: a cut to him limping to the lander and climbing in.
+After `exit` the minigame is over: the screen fades to black and the Moon walk's own scene (in `src/levels/apollo/scenes.js`) shows him running back to the lander and climbing in.
 
 `tests/helpers/cave-bot.js` is a player that tries hops on a copy of the astronaut before making one,
 so a test can check that the course can be won. Any change to a pattern in `world.js` must keep it passable.

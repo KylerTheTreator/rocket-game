@@ -22,8 +22,6 @@ const POSES = {
   hop:     { legs: [0.75, -0.35], arm: -1.1 },
   up:      { legs: [0.1, -0.1], arm: -2.55, shout: true },      // arms thrown up
   stumble: { legs: [0.9, -0.8], arm: -0.6, lean: 0.3 },
-  limp:    { legs: [0.35, -0.15], arm: 0.04, lean: 0.17 },       // hurt, hunched, one leg dragging
-  limp2:   { legs: [-0.2, 0.3], arm: 0.04, lean: 0.21 },
 };
 export const ASTRO_POSES = Object.keys(POSES);
 

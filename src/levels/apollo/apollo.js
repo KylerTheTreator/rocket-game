@@ -10,7 +10,7 @@ import { setFocus } from '../../engine/camera.js';
 import { at } from '../../render/view.js';
 import { drawLaunchSite } from './launch-site.js';
 import {
-  partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, drawMoonwalkBehind, startDocking, updateDocking, drawDockingFlash,
+  partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, drawMoonwalkBehind, startMoonReturn, updateMoonReturn, drawMoonReturn, startDocking, updateDocking, drawDockingFlash,
   startSplashdown, updateSplashdown, drawSplashdown,
 } from './scenes.js';
 
@@ -30,7 +30,7 @@ function startOnPad(f) {
   const earth = f.system.primary;
   Object.assign(f.ship, { x: 0, y: earth.radius + SATURN_V.configs[CFG.STACK].len / 2, vx: 0, vy: 0, ang: Math.PI / 2,
                           landed: 'earth', cfg: CFG.STACK, chute: 0, heatH: 0, dead: null });
-  f.m = { moonLanded: false, dockArmed: false, eva: null, dock: null, splash: null, wantMinigame: null };
+  f.m = { moonLanded: false, dockArmed: false, eva: null, back: null, dock: null, splash: null, wantMinigame: null };
 }
 
 // The lander sits just above the top of the Moon (it settles, and the Moon walk plays), and the
@@ -52,7 +52,7 @@ function startOnMoon(f) {
 // Drop the spent part, or undock the lander, depending on where we are.
 function stage(f) {
   const ship = f.ship, m = f.m;
-  if (ship.dead || f.done || m.eva || m.dock) return;
+  if (ship.dead || f.done || m.eva || m.back || m.dock) return;
   const c = ship.cfg, len = SATURN_V.configs[c].len, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
   if (ship.landed && c !== CFG.LM && SATURN_V.configs[c].action) { flash(f, 'Lift off first.'); return; }
   const drop = (kind, partLen, next) => {
@@ -117,6 +117,7 @@ function update(f, dt) {
     startMoonwalk(f);
   }
   if (m.eva) updateMoonwalk(f, dt);
+  if (m.back) updateMoonReturn(f, dt);
 }
 
 // ---------- what the HUD says ----------
@@ -176,9 +177,10 @@ function minigame(f) {
   f.m.wantMinigame = null;
   return id ? { id } : null;
 }
-function onMinigameDone(f) { flash(f, 'Back aboard. Let\'s never talk about that.'); }
+// ...and when it is over he runs back to the lander.
+function onMinigameDone(f) { startMoonReturn(f); }
 
-function onPlayerZoom(f) { for (const o of [f.m.eva, f.m.dock, f.m.splash]) if (o) o.pinched = true; }
+function onPlayerZoom(f) { for (const o of [f.m.eva, f.m.back, f.m.dock, f.m.splash]) if (o) o.pinched = true; }
 
 // ---------- extra drawing ----------
 
@@ -195,6 +197,7 @@ function drawOverShip(f) {
   const csm = findCraft(f, 'csm');
   if (csm && f.m.dock) drawDockingFlash(f, csm);
   if (f.m.eva) drawMoonwalk(f);
+  if (f.m.back) drawMoonReturn(f);
 }
 
 // ---------- the levels ----------
@@ -209,7 +212,7 @@ export const apollo = {
   rules: { unlimitedFuel: false, indestructible: false, goals: true },
   intro: ['Hold ▲ to fire the engine.', 'Drop each stage when its fuel runs out.'],
   start: startOnPad,
-  locked: f => !!(f.m.eva || f.m.dock),
+  locked: f => !!(f.m.eva || f.m.back || f.m.dock),
   stage, onTouchdown, onCraftLanded, update, onPlayerZoom, minigame, onMinigameDone,
   goal, status, hudStats, endText,
   drawOnBody, drawShip, drawOverShip,

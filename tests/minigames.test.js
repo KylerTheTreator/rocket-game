@@ -46,7 +46,7 @@ test('the course is the same every time, and leaves room to land between obstacl
   assert.deepEqual(a, b);
   assert.ok(a.length >= 8);
   for (let i = 0; i < a.length; i++) {
-    assert.ok(a[i].x < START_X - 40 && a[i].x > 40, 'inside the cave');
+    assert.ok(a[i].x < START_X - 40 && a[i].x > 30, 'inside the cave');
   }
   // puzzles: a rock and a spike close together, but never a rock and a spike at the same spot
   const closeRockSpike = a.some(o => o.kind === 'rock' && a.some(q => q.kind === 'spike' && Math.abs(q.x - o.x) < 35));
@@ -107,7 +107,7 @@ test('a bot that judges every hop gets out, boards the loader, and reaches the l
   const seen = new Set();
   for (let t = 0; t < 240 && !alienCave.result(g); t += DT) { alienCave.update(g, DT, botInput(g)); seen.add(g.phase); }
   assert.deepEqual(alienCave.result(g), { won: true, deaths: 0 });
-  assert.deepEqual([...seen], ['park', 'walk', 'look', 'charge', 'run', 'exit', 'limp']);
+  assert.deepEqual([...seen], ['park', 'walk', 'look', 'charge', 'run', 'exit']);
   assert.ok(g.course.every(o => !o.hit), 'touched nothing');
 });
 
@@ -174,11 +174,11 @@ test('in the fight the creature really is at the claw when the blows land', () =
   }
 });
 
-test('the finale ends by cutting to the limp back to the lander', () => {
+test('the finale ends the minigame, and the Moon walk takes over from there', () => {
   const { g } = atTheExit();
   const seen = new Set();
   for (let i = 0; i < 60 * 40 && !alienCave.result(g); i++) { alienCave.update(g, DT, idle); seen.add(g.phase); }
-  assert.ok(seen.has('limp'));
+  assert.ok(!seen.has('limp'));
   assert.deepEqual(alienCave.result(g), { won: true, deaths: 0 });
 });
 
@@ -256,8 +256,15 @@ test('after the Moon walk the astronaut drives off in the rover and the cave min
   assert.equal(app.minigame, null, 'the minigame ended');
   assert.equal(f.t, t0, 'the flight waited');
   assert.equal(f.ship.landed, 'moon');
-  assert.match(f.flashText, /Back aboard/);
   assert.equal(f.m.wantMinigame, null);
+  // he runs back to the lander and climbs in, with the controls locked, and then it is the player's again
+  assert.ok(f.m.back, 'the way home plays');
+  assert.ok(f.level.locked(f));
+  let seenRunning = false;
+  for (let t = 0; t < 20 && f.m.back; t += DT) { app.step(DT); app.render(); seenRunning = true; }
+  assert.ok(seenRunning && f.m.back === null, 'the way home ends');
+  assert.ok(!f.level.locked(f));
+  assert.match(f.flashText, /Back aboard/);
   // and the player can carry on: drop the descent stage and lift off
   f.level.stage(f);
   assert.equal(f.ship.cfg, CFG.LM_ASCENT);

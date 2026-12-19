@@ -1,7 +1,8 @@
 // Apollo's cutscenes, each played out in the world around the real craft: the Moon walk, the
 // docking with the command module, and the splashdown. The player's controls are locked while
 // the Moon walk and the docking play. The Moon walk ends with the astronaut driving off in a
-// rover, and the scene fading to black, into a minigame (see src/minigames/). Each scene is
+// rover, and the scene fading to black, into a minigame (see src/minigames/), and when that is
+// over he runs back to the lander and climbs in. Each scene is
 // { t, pinched, zoom0, ... }: t counts up in real seconds, and pinched means the player zoomed, which turns off the automatic close-up.
 import { ctx, SX, SY, box, poly } from '../../render/view.js';
 import { pixelGuy } from '../../render/sprites.js';
@@ -19,6 +20,7 @@ const STOW_X = 2.7, STOW_Y = 1.5;              // m: where its rear wheel hangs,
 const DROP_T = 4.3, DROP_LEN = 1.3;            // s it is let go; s it takes to fall in the Moon's weak gravity
 const BOUNCE_LEN = 0.5, ROLL_T = DROP_T + DROP_LEN + 0.45, ROLL_LEN = 1.0;   // s it bounces; s when it rolls out; s it takes
 const SIT_T = 0.45;                            // s he takes to settle into the seat
+const RUN_BACK_SPEED = 10, CLIMB_LEN = 1.5, HATCH_SHUT = 0.35;   // m/s running home; s up the ladder; s the hatch stays open after he is in
 const FADE_DELAY = 0.3, FADE_LEN = 0.7;          // s after the rover is out of frame; s to go black
 export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
 
@@ -133,16 +135,22 @@ export function drawMoonwalk(f) {
   inMoonFrame(f, () => drawAstronaut(f));
 }
 
+// The open hatch and the ladder, where he climbs in and out.
+const hatchTop = f => f.ship.cfg === CFG.LM ? -2.7 : 0;     // where the cabin floor is
+function drawHatch(f) {
+  const top = hatchTop(f);
+  box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');
+  if (f.ship.cfg === CFG.LM) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3');
+}
+const LADDER_FOOT = -2.9, LADDER_OUT = -3.7;               // m: where he steps off the ladder, and a step out from it
+
 function drawAstronaut(f) {
-  const ship = f.ship;
-  const eva = f.m.eva, t = eva.t, P = 0.22;
-  const top = ship.cfg === CFG.LM ? -2.7 : 0;            // where the cabin floor is
+  const eva = f.m.eva, t = eva.t, P = 0.22, top = hatchTop(f);
   const guy = (x, yf, right, step, salute) => pixelGuy(x, yf, P, right, step, salute);
   const out = t > 1;                                                          // the hatch stays open
-  if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
-  if (ship.cfg === CFG.LM) for (let k = 0; k < 6; k++) box(-2.95 - k * 0.14, -2.45 + k * 0.42, 0.5, 0.09, '#d7dbe3'); // ladder
+  if (out) drawHatch(f);
   const step = Math.floor(t * 6) % 2, hop = -step * P;
-  const x1 = -2.9, x2 = -3.7, x3 = -EVA_FLAG_X + 0.7;
+  const x1 = LADDER_FOOT, x2 = LADDER_OUT, x3 = -EVA_FLAG_X + 0.7;
   if (t > 1 && t < 2.5) { const k = (t - 1) / 1.5; guy(x1 + (x2 - x1) * k, top * (1 - k), false, step, false); }
   else if (t >= 2.5 && t < 4.5) {
     const x = x2 + (x3 - x2) * (t - 2.5) / 2;
@@ -157,6 +165,37 @@ function drawAstronaut(f) {
     ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, Math.max(0, (t - eva.gone - FADE_DELAY) / FADE_LEN)).toFixed(3) + ')';
     ctx.fillRect(-5000, -5000, 10000, 10000);
   }
+}
+
+// ---------- the way home ----------
+// When the minigame is over: the same close view of the Moon as the walk, the screen fading in
+// from black, and he comes running in from the right (the cave is that way), bounding along in
+// the low gravity, up to the ladder, and climbs in. Then the player has the controls back.
+
+export function startMoonReturn(f) { f.m.back = newScene(f, { x0: screenEdge(f) + 1.5 }); }
+
+const runBackLen = back => (back.x0 - LADDER_OUT) / RUN_BACK_SPEED;     // s to run from the screen's edge to the ladder
+
+export function updateMoonReturn(f, dt) {
+  const back = f.m.back;
+  back.t += dt;
+  closeUp(f, back, dt, 12);
+  if (f.ship.landed !== 'moon') { f.m.back = null; return; }          // called off if the lander leaves
+  if (back.t >= runBackLen(back) + CLIMB_LEN + HATCH_SHUT) { f.m.back = null; flash(f, 'Back aboard. Let\'s never talk about that.'); }
+}
+
+export function drawMoonReturn(f) {
+  const back = f.m.back, t = back.t, run = runBackLen(back), top = hatchTop(f), P = 0.22;
+  inMoonFrame(f, () => {
+    if (t < run + CLIMB_LEN + HATCH_SHUT) drawHatch(f);
+    if (t < run) {
+      const x = back.x0 - RUN_BACK_SPEED * t;
+      pixelGuy(x, -Math.abs(Math.sin(t * 6)) * 0.7, P, false, Math.floor(t * 9) % 2, false);   // bounding along
+    } else if (t < run + CLIMB_LEN) {
+      const k = (t - run) / CLIMB_LEN;                                // the way down in reverse: up and across to the hatch
+      pixelGuy(LADDER_OUT + (LADDER_FOOT - LADDER_OUT) * k, top * k, P, false, Math.floor(t * 6) % 2, false);
+    }
+  });
 }
 
 // ---------- docking ----------
