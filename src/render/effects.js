@@ -27,13 +27,15 @@ export function drawParticles(f) {
 export function drawAirEffects(f) {
   const ship = f.ship, s = f.cam.s, cfg = shipConfig(f), len = cfg.len;
   const fx = s * Math.max(0.2, len / 50);
-  const speed = Math.hypot(ship.vx, ship.vy);
+  // The air's own frame: on a planet that is moving (Mars round the Sun), the flames stream back
+  // from the way the craft moves through the air, not from the way it moves through space.
+  const vx = f.air.vx, vy = f.air.vy, speed = Math.hypot(vx, vy);
   if (ship.dead || speed <= 1 || !(f.wind > 0.02 || f.heat > 0)) return;
   ctx.save();
-  ctx.translate(SX(ship.x), SY(ship.y)); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(fx, fx);
+  ctx.translate(SX(ship.x), SY(ship.y)); ctx.rotate(Math.atan2(-vy, vx)); ctx.scale(fx, fx);
   if (f.wind > 0.02) {
     // Size the wind to the craft as seen from the front, and start it just ahead of the leading end.
-    const rel = ship.ang - Math.atan2(ship.vy, ship.vx), ca = Math.abs(Math.cos(rel)), sa = Math.abs(Math.sin(rel));
+    const rel = ship.ang - Math.atan2(vy, vx), ca = Math.abs(Math.cos(rel)), sa = Math.abs(Math.sin(rel));
     const hw = len / 2 * sa + cfg.halfWidth * ca, hl = len / 2 * ca + cfg.halfWidth * sa;
     const u = hw / 12;
     ctx.save();
@@ -87,7 +89,7 @@ function drawFireball(heat) {
 // An open parachute trails behind, opposite to the direction of travel.
 export function drawChute(f) {
   const ship = f.ship, s = f.cam.s;
-  ctx.save(); ctx.translate(SX(ship.x), SY(ship.y)); ctx.rotate(Math.atan2(-ship.vy, ship.vx)); ctx.scale(s, s);
+  ctx.save(); ctx.translate(SX(ship.x), SY(ship.y)); ctx.rotate(Math.atan2(-f.air.vy, f.air.vx)); ctx.scale(s, s);
   ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.25;
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -8); ctx.moveTo(0, 0); ctx.lineTo(-16, 8); ctx.moveTo(0, 0); ctx.lineTo(-24, 0); ctx.stroke();
   ctx.fillStyle = '#f08a3c';

@@ -45,6 +45,8 @@ export function createFlight(level) {
     particles: [],
     pred: null,                   // the ship's predicted path (predict.js)
     heat: 0, wind: 0,             // how strongly to draw the reentry glow and the wind, 0..1
+    air: { vx: 0, vy: 0, bx: 0, by: 0 },   // the craft's velocity through the air, and the air's own (its body's) velocity:
+                                  // the flames, wind, chute and embers all follow these, not the craft's velocity in space
     burning: false, hasThrusted: false, done: false,
     flashText: '', flashUntil: 0,
     m: {},                        // the level's own state
@@ -185,6 +187,7 @@ export function update(f, input, dt) {
     level.update?.(f, dt);
   } else {
     f.heat = 0; f.wind = 0;
+    f.air.vx = ship.vx; f.air.vy = ship.vy; f.air.bx = 0; f.air.by = 0;
   }
 
   // Sparks shed from the plasma are left behind in the (still) air.
@@ -194,7 +197,7 @@ export function update(f, input, dt) {
     while (count-- > 0 && f.particles.length < 400) {
       const life = 0.5 + 0.9 * Math.random(), sp = 2 * shipHalf(f) * 0.8;
       f.particles.push({ spark: true, x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
-                         vx: ship.vx * 0.35 + (Math.random() - 0.5) * 30, vy: ship.vy * 0.35 + (Math.random() - 0.5) * 30,
+                         vx: f.air.bx + f.air.vx * 0.35 + (Math.random() - 0.5) * 30, vy: f.air.by + f.air.vy * 0.35 + (Math.random() - 0.5) * 30,
                          life, max: life, size: 2 + 3 * Math.random() });
     }
   }
@@ -227,6 +230,7 @@ function flyThroughAir(f, half, total) {
   const air = airAt(f.system, ship.x, ship.y, half), b = air.body;
   const rvx = ship.vx - (b ? b.vx : 0), rvy = ship.vy - (b ? b.vy : 0);
   const v = Math.hypot(rvx, rvy), rho = air.rho;
+  f.air.vx = rvx; f.air.vy = rvy; f.air.bx = b ? b.vx : 0; f.air.by = b ? b.vy : 0;
   // Where the glow and the wind start: Earth's by default, a craft's own for thinner air.
   const v0 = heat.v0 ?? GLOW_V0, v1 = heat.v1 ?? GLOW_V1, rhoGlow = heat.rhoGlow ?? 0.01, rhoWind = heat.rhoWind ?? 0.03;
   // Speed up or down, relative to the body whose air this is (climbing out does not glow).

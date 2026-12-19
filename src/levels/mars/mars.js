@@ -195,7 +195,7 @@ export const mars = {
   vehicle: ARES,
   debrisArt: ARES.parts,
   rules: { unlimitedFuel: false, indestructible: false, goals: true },
-  warps: WARPS, zoomMin: 1e-5, fitFocus: true, kilometres: true,
+  warps: WARPS, zoomMin: 4e-4, fitFocus: true, kilometres: true,
   intro: ['Hold ▲ to fire the engine.', 'Burn forward when Mars is ahead by the angle shown.'],
   start: startAtEarth,
   stage, onTouchdown,
