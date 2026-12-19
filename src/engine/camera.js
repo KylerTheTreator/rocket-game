@@ -74,7 +74,7 @@ export function followZoom(f) {
 // Earth, the Moon, then any other craft, round and round. A level with fitFocus (a whole solar
 // system is too big for one zoom) also shows a body's neighbourhood when it takes the focus.
 export function nextFocus(f) {
-  const ids = [...f.system.bodies.map(b => b.id), ...f.craft.map(c => c.id)];
+  const ids = [...f.system.bodies.map(b => b.id), ...f.craft.filter(c => c.marker !== false).map(c => c.id)];
   setFocus(f, ids[(ids.indexOf(f.cam.focus) + 1) % ids.length]);
   const body = f.level.fitFocus && f.system.body(f.cam.focus);
   if (body) {

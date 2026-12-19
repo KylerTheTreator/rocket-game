@@ -96,6 +96,21 @@ export function departureBurn(r) {
   const e = r * vBurn * vBurn / EARTH_MU - 1;
   return { dv: (vBurn - vPark) * BURN_TRIM, vInf, angle: -(Math.acos(-1 / e) - Math.PI / 2) };
 }
+// The way home, from a circular orbit of radius r round Mars to Earth: the same idea turned round.
+// The burn goes against Mars's motion round the Sun, and Earth must be this far from Mars (negative:
+// behind it) when the ship leaves, to be there when it arrives. Found by flying the burn in the
+// real engine and looking for where the path meets Earth, as for the way out (the textbook lead
+// is -75 degrees; the Sun's pull on the ship moves it).
+const RETURN_LEAD_TRIM = -0.380;             // rad
+export const RETURN_LEAD = Math.PI - Math.sqrt(SUN_MU / EARTH_ORBIT ** 3) * TRANSFER_TIME + RETURN_LEAD_TRIM;
+// Where on the orbit to burn, measured round from the point where the ship's own motion is exactly
+// against Mars's motion round the Sun. Anywhere within about 20 degrees of this works.
+export const RETURN_BURN_POINT = -30 * Math.PI / 180;
+export function returnBurn(r) {
+  const vInf = MARS_SPEED - Math.sqrt(SUN_MU * (2 / MARS_ORBIT - 1 / TRANSFER_A));   // leaving Mars, against its motion
+  const vPark = Math.sqrt(MARS_MU / r), vBurn = Math.sqrt(vInf * vInf + 2 * vPark * vPark);
+  return { dv: vBurn - vPark, vInf };
+}
 // Arriving at Mars on that path: the burn (m/s) that makes a circular orbit of radius r round it.
 export function captureBurn(r) {
   const vInf = MARS_SPEED - Math.sqrt(SUN_MU * (2 / MARS_ORBIT - 1 / TRANSFER_A));

@@ -193,11 +193,14 @@ export function update(f, input, dt) {
   // Sparks shed from the plasma are left behind in the (still) air.
   if (f.heat > 0) {
     const spawn = f.heat * 110 * dt;
+    // Where the embers start: Earth's way by default; a craft's heating may say otherwise (see ares.js).
+    const hs = shipConfig(f).heating, speed = Math.hypot(f.air.vx, f.air.vy);
+    const carry = hs.sparkCarry ?? 0.35, scatter = hs.sparkScatter === undefined ? 30 : hs.sparkScatter * speed + 2;
     let count = Math.floor(spawn) + (Math.random() < spawn % 1 ? 1 : 0);
     while (count-- > 0 && f.particles.length < 400) {
       const life = 0.5 + 0.9 * Math.random(), sp = 2 * shipHalf(f) * 0.8;
       f.particles.push({ spark: true, x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
-                         vx: f.air.bx + f.air.vx * 0.35 + (Math.random() - 0.5) * 30, vy: f.air.by + f.air.vy * 0.35 + (Math.random() - 0.5) * 30,
+                         vx: f.air.bx + f.air.vx * carry + (Math.random() - 0.5) * scatter, vy: f.air.by + f.air.vy * carry + (Math.random() - 0.5) * scatter,
                          life, max: life, size: 2 + 3 * Math.random() });
     }
   }

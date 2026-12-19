@@ -15,7 +15,7 @@ export function drawScene(f, topBox) {
   const D = Math.hypot(W, H);
   ctx.save();
   ctx.translate(W / 2, H / 2); ctx.rotate(f.cam.rot); ctx.translate(-W / 2, -H / 2);
-  drawStars(f.cam, D);
+  drawStars(f.cam, D, !!f.level.warps);
   drawBodies(f, D);
   drawDebris(f);
   drawOtherCraft(f);
