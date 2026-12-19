@@ -48,10 +48,12 @@ test('the course is the same every time, and leaves room to land between obstacl
   for (let i = 0; i < a.length; i++) {
     assert.ok(a[i].x < START_X - 40 && a[i].x > 40, 'inside the cave');
   }
-  // puzzles: a rock and a spike close together, and a rock directly under a spike
+  // puzzles: a rock and a spike close together, but never a rock and a spike at the same spot
   const closeRockSpike = a.some(o => o.kind === 'rock' && a.some(q => q.kind === 'spike' && Math.abs(q.x - o.x) < 35));
   assert.ok(closeRockSpike, 'rock and spike puzzles');
   assert.ok(a.some(o => o.kind === 'spike') && a.some(o => o.kind === 'rock'), 'both floor and roof obstacles');
+  assert.ok(a.length >= 18, 'a busy course');
+  for (const o of a) if (o.kind === 'rock') assert.ok(!a.some(q => q.kind === 'spike' && Math.abs(q.x - o.x) < 14), 'no spike over a rock at ' + Math.round(o.x));
 });
 
 test('park, walk in, find the creature, then the run starts, all inside the cave', () => {
