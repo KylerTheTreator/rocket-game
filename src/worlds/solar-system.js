@@ -2,12 +2,14 @@
 //
 // Earth and the Moon are exactly as in earth-moon.js (Earth is 1 km across, the Moon circles it
 // at 7 Earth radii). The rest keeps real proportions where it can:
-//   Earth circles the Sun at 1000 Earth radii (really 23,500), in a 15,063 s year at 417 m/s.
+//   Earth circles the Sun at 100 Earth radii (really 23,500), in a year of about 8,500 s.
 //   Mars is at 1.524 times that, 0.532 of Earth's radius and 0.378 of its gravity, in a year
 //   1.88 times as long.
-//   The Sun's pull is set so that Earth's sphere of influence is 20 Earth radii: wide enough to
-//   hold the Moon's orbit (7) and a good parking orbit. Mars's is 23 Mars radii.
-// The Sun is 15 km across, far bigger than real, so that it looks like a Sun and is hard to miss.
+//   The Sun's pull is weak, set so that Earth's sphere of influence is 20 Earth radii: wide
+//   enough to hold the Moon's orbit (7) and a good parking orbit. Mars's is about 23 Mars radii.
+// The Sun is 4.5 km across (4.5 Earth radii), far bigger than real, so that it looks like a Sun
+// and is hard to miss. With the planets this close, Earth is still a 1 to 2 pixel disc when the
+// whole system is on screen.
 //
 // Everything pulls on the ship at once; the spheres only decide which view a path is drawn in.
 import { createSystem } from '../engine/system.js';
@@ -18,15 +20,15 @@ import { drawSun } from './sun.js';
 import { drawMars } from './mars-surface.js';
 import { EARTH_R, EARTH_MU, EARTH_AIR, MOON_R, MOON_MU, MOON_DISTANCE, BOULDERS } from './earth-moon.js';
 
-export const SUN_R = 15000;
-export const SUN_MU = 1.74e11;
-export const EARTH_ORBIT = 1000 * EARTH_R;
+export const EARTH_ORBIT = 100 * EARTH_R;
+export const SUN_R = EARTH_ORBIT / 22;                       // m
+const EARTH_SOI = 20 * EARTH_R;                              // m, the Sun's pull is set to give this
+export const SUN_MU = EARTH_MU / Math.pow(EARTH_SOI / EARTH_ORBIT, 2.5);   // soi = d (mu / mu_sun)^0.4
 export const MARS_ORBIT = 1.524 * EARTH_ORBIT;
 export const MARS_R = 0.532 * EARTH_R;
 export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.71 m/s^2
 export const MARS_AIR = 300;                        // height of Mars's thin atmosphere
 export const MARS_AIR_DENSITY = 0.016;              // at the ground, compared with Earth's
-export const HOHMANN_LEAD = 44.4 * Math.PI / 180;   // how far Mars is ahead of Earth when the cheapest trip leaves
 
 // Mars is this far ahead of Earth (round the Sun) at the start, unless the level says otherwise.
 const DEFAULT_LEAD = 52 * Math.PI / 180;
@@ -73,6 +75,16 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
 const EARTH_SPEED = Math.sqrt(SUN_MU / EARTH_ORBIT), MARS_SPEED = Math.sqrt(SUN_MU / MARS_ORBIT);
 const TRANSFER_A = (EARTH_ORBIT + MARS_ORBIT) / 2;           // the cheapest path: an ellipse touching both orbits
 export const TRANSFER_TIME = Math.PI * Math.sqrt(TRANSFER_A ** 3 / SUN_MU);   // s, half of it round the Sun
+// The textbook trip assumes Earth's pull stops at its sphere of influence and the Sun's takes over.
+// With a weak Sun and a close Earth that is not true: at 20 Earth radii the Sun's tug on the ship is
+// as strong as Earth's pull, so the best burn does not even reach escape speed (the Sun finishes
+// the job) and the trip is much quicker, about 2,500 s. These two trims were found by flying burns
+// in the real engine; tests/mars.test.js fails if they stop hitting Mars.
+const BURN_TRIM = 0.8975;                    // times the textbook burn
+const LEAD_TRIM = -5 * Math.PI / 180;        // added to the textbook lead
+// How far Mars is ahead of Earth (round the Sun, radians) when the cheapest trip leaves: Mars moves on
+// meanwhile, and must be at the far end of the path when the ship gets there.
+export const HOHMANN_LEAD = Math.PI - Math.sqrt(SUN_MU / MARS_ORBIT ** 3) * TRANSFER_TIME + LEAD_TRIM;
 
 // Leaving a circular parking orbit of radius r round Earth for Mars: the burn that does it (m/s),
 // how fast you are then moving relative to Earth far away, and where on the orbit to burn, as an
@@ -82,7 +94,7 @@ export function departureBurn(r) {
   const vInf = Math.sqrt(SUN_MU * (2 / EARTH_ORBIT - 1 / TRANSFER_A)) - EARTH_SPEED;
   const vPark = Math.sqrt(EARTH_MU / r), vBurn = Math.sqrt(vInf * vInf + 2 * vPark * vPark);
   const e = r * vBurn * vBurn / EARTH_MU - 1;
-  return { dv: vBurn - vPark, vInf, angle: -(Math.acos(-1 / e) - Math.PI / 2) };
+  return { dv: (vBurn - vPark) * BURN_TRIM, vInf, angle: -(Math.acos(-1 / e) - Math.PI / 2) };
 }
 // Arriving at Mars on that path: the burn (m/s) that makes a circular orbit of radius r round it.
 export function captureBurn(r) {
