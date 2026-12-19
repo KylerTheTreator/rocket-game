@@ -32,8 +32,11 @@ export const DRAG_CHUTE = G0 / (5 * 5);        // Earth: the capsule under its p
 // speeds a Mars entry has (Earth's reentry is faster and in much thicker air). Without it the
 // lander can't take any heat. The capsule's own shield is Apollo's.
 const BARE_HEATING = { q: 1, glow: 1, rate: 1 / 60000 };
-const MARS_SHIELD_HEATING = { q: 1200, glow: 1, rate: 1 / 200000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004 };
-const MARS_LANDER_HEATING = { q: 50, glow: 1, rate: 1 / 20000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004 };
+// Embers on Mars: it is slower than Earth's air, so they must be thrown back harder to look right:
+// sparkCarry is how much of the craft's speed they start with, sparkScatter their spread as a share of it.
+const MARS_SPARKS = { sparkCarry: 0.05, sparkScatter: 0.12 };
+const MARS_SHIELD_HEATING = { q: 1200, glow: 1, rate: 1 / 200000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
+const MARS_LANDER_HEATING = { q: 50, glow: 1, rate: 1 / 20000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
 const CM_HEATING = { q: 2.5, glow: 1.6, rate: 1 / 200000 };
 const MARS_CHUTE = { maxSpeed: 40, drag: DRAG_MARS_CHUTE };   // rips off above this speed (m/s)
 
@@ -93,16 +96,15 @@ function partTug(y) {
 
 // The lander's two halves. The ascent vehicle: a domed capsule on a tall white body, 9.4 long.
 function partAscent(y) {
-  poly([-2.3, y, 2.3, y, 2, y - 6.6, -2, y - 6.6], WHITE);
-  box(-1.6, y - 6.4, 0.3, 6.2, LIGHT); box(1.3, y - 6.4, 0.3, 6.2, LIGHT);
-  box(-0.4, y - 6.2, 0.8, 5.8, '#e1e0d8');
+  // One smooth shape from the feet to the top: the body tapers into the cabin with no ridge between
+  // them, and the cabin ends in a plain dome (no cap).
+  poly([-2.3, y, 2.3, y, 2.1, y - 7.3, -2.1, y - 7.3], WHITE);
+  box(-1.6, y - 7.1, 0.3, 6.9, LIGHT); box(1.3, y - 7.1, 0.3, 6.9, LIGHT);
+  box(-0.4, y - 6.9, 0.8, 6.5, '#e1e0d8');
   box(-2.3, y - 1.5, 4.6, 0.4, BLACK); box(-2.1, y - 4.7, 4.2, 0.3, BLACK);
-  box(-2.3, y - 7.3, 4.6, 0.7, LIGHT);                                             // the ring under the capsule
-  box(-1.9, y - 7.1, 0.5, 0.4, BLACK); box(1.4, y - 7.1, 0.5, 0.4, BLACK);         // thruster blocks
-  poly([-2.2, y - 7.3, 2.2, y - 7.3, 1.5, y - 8.8, -1.5, y - 8.8], CREAM);
+  poly([-2.1, y - 7.3, 2.1, y - 7.3, 1.6, y - 8.8, -1.6, y - 8.8], CREAM);        // the cabin
   box(-0.45, y - 8.5, 0.9, 0.6, BLACK);                                            // window
-  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.ellipse(0, y - 8.8, 1.5, 0.55, 0, Math.PI, 2 * Math.PI); ctx.fill();
-  box(-0.5, y - 9.4, 1, 0.45, '#ba7517');                                          // gold cap
+  ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(0, y - 8.8, 1.6, 0.7, 0, Math.PI, 2 * Math.PI); ctx.fill();
 }
 // The descent stage: a grey skirt, an engine bell, and four splayed legs with round feet. 2.6 tall.
 function partDescent(y) {

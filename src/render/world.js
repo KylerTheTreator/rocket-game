@@ -11,10 +11,13 @@ const STARS = [];
 for (let i = 0; i < 160; i++) STARS.push({ u: rnd(), v: rnd(), b: 0.3 + 0.7 * rnd(), z: rnd() < 0.15 ? 1.6 : 1 });
 
 // D is the screen's diagonal: the view is turned, so the stars fill a square that size.
-export function drawStars(cam, D) {
+// Zoomed out on a very big world (`byScreen`), the view crosses vast distances at high warp; the
+// drift then follows how far the view moves on the screen, not in metres, or the stars would race.
+export function drawStars(cam, D, byScreen = false) {
+  const k = byScreen ? 0.02 * Math.min(1, cam.s) : 0.02;
   for (const st of STARS) {
-    const x = (W - D) / 2 + (((st.u * D - cam.x * 0.02) % D) + D) % D;
-    const y = (H - D) / 2 + (((st.v * D + cam.y * 0.02) % D) + D) % D;
+    const x = (W - D) / 2 + (((st.u * D - cam.x * k) % D) + D) % D;
+    const y = (H - D) / 2 + (((st.v * D + cam.y * k) % D) + D) % D;
     ctx.fillStyle = 'rgba(255,255,255,' + st.b + ')';
     ctx.fillRect(x, y, st.z, st.z);
   }

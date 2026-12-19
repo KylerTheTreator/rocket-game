@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFlight, update, openChute, shipHalf } from '../src/engine/flight.js';
+import { nextFocus } from '../src/engine/camera.js';
 import { predict } from '../src/engine/predict.js';
 import { dynamicTime, atmosphere, density } from '../src/engine/physics.js';
 import { createSolarSystem, departureBurn, captureBurn, returnBurn, MARS_R, SUN_MU, EARTH_ORBIT, HOHMANN_LEAD, RETURN_LEAD, RETURN_BURN_POINT, TRANSFER_TIME } from '../src/worlds/solar-system.js';
@@ -413,4 +414,45 @@ test('the level is lost the way it should be: the lander cannot land on Earth, t
   assert.equal(f.ship.landed, 'mars');
   mars.stage(f);
   assert.equal(f.ship.cfg, CFG.ASCENT);
+});
+
+test('the parachute is gone once down, and the capsule gets a fresh one at Earth', () => {
+  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
+  Object.assign(f.ship, { cfg: CFG.LANDER, x: m.x, y: m.y + MARS_R + 4.5, vx: m.vx, vy: m.vy - 2, ang: Math.PI / 2, chute: 1 });
+  for (let i = 0; i < 300 && !f.ship.landed; i++) update(f, IDLE, DT);
+  update(f, IDLE, DT);
+  assert.equal(f.ship.landed, 'mars');
+  assert.equal(f.ship.chute, 0, 'landed: the parachute is dropped');
+  // A craft with no parachute never holds one open, wherever the flag was left.
+  Object.assign(f.ship, { cfg: CFG.TUG, landed: null, chute: 1, dead: null, y: m.y + MARS_R + 800, vx: m.vx, vy: m.vy });
+  update(f, IDLE, DT);
+  assert.equal(f.ship.chute, 0);
+  // Releasing the capsule near Earth starts it with the parachute stowed, even if it was ripped off at Mars.
+  const g = createFlight(mars), e = g.system.at(0).body('earth');
+  g.m.docked = false; g.craft.length = 0;
+  Object.assign(g.ship, { cfg: CFG.TUG, x: e.x + 5000, y: e.y, vx: e.vx, vy: e.vy, chute: 2 });
+  mars.stage(g);
+  assert.equal(g.ship.cfg, CFG.CM);
+  assert.equal(g.ship.chute, 0);
+});
+
+test('the station is scenery: no focus stop, no marker', () => {
+  const f = createFlight(mars);
+  const ids = [];
+  for (let i = 0; i < f.system.bodies.length + 2; i++) { nextFocus(f); ids.push(f.cam.focus); }
+  assert.ok(!ids.includes('station'));
+  assert.equal(f.craft.find(c => c.id === 'station').marker, false);
+});
+
+test('Mars embers are thrown back fast and in the right direction', () => {
+  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
+  Object.assign(f.ship, { cfg: CFG.ENTRY, x: m.x, y: m.y + MARS_R + 150, vx: m.vx + 30, vy: m.vy - 20, ang: Math.PI / 2, landed: null });
+  for (let i = 0; i < 40; i++) update(f, IDLE, DT);
+  const sparks = f.particles.filter(p => p.spark);
+  assert.ok(sparks.length > 5);
+  const vx = f.ship.vx - m.vx, vy = f.ship.vy - m.vy, v = Math.hypot(vx, vy);
+  for (const p of sparks) {
+    const along = ((p.vx - f.ship.vx) * vx + (p.vy - f.ship.vy) * vy) / v;
+    assert.ok(along < -0.7 * v, 'every ember streams back from the craft: ' + (along / v).toFixed(2));
+  }
 });

@@ -69,7 +69,7 @@ function startAtEarth(f) {
   const stHalf = len(CFG.STATION) / 2, gap = len(CFG.STACK) / 2 + stHalf + STATION_GAP, da = gap / PARKING, sa = a + da;
   const v = Math.sqrt(earth.mu / PARKING);
   f.craft.push({ id: 'station', name: 'Station', home: 'earth', cfg: CFG.STATION, half: stHalf, drag: DRAG_STACK, color: STATION_COLOR,
-                 pathColor: 'rgba(150,210,255,.6)', ring: stHalf + 4, pred: null,
+                 pathColor: 'rgba(150,210,255,.6)', ring: stHalf + 4, pred: null, marker: false,
                  x: earth.x + PARKING * Math.cos(sa), y: earth.y + PARKING * Math.sin(sa),
                  vx: earth.vx - v * Math.sin(sa), vy: earth.vy + v * Math.cos(sa), ang: sa + Math.PI / 2 });
   f.fuel[0] = 0.12;
@@ -160,6 +160,7 @@ function releaseCapsule(f) {
   const near = f.system.at(f.t).near(f.ship.x, f.ship.y);
   if (near.id !== 'earth') { flash(f, 'Keep the tug until you are near Earth. You need it to get home.'); return; }
   dropBottom(f, 'TUG', TUG_LEN, CFG.CM);
+  f.ship.chute = 0;
 }
 
 function stage(f) {
@@ -214,6 +215,9 @@ function leadOf(f, ahead, behind) {
 
 function update(f, dt) {
   const ship = f.ship, m = f.m, tug = findCraft(f, 'csm');
+  // A parachute is only for coming down: it is gone once the craft is on the ground or is no longer
+  // one that has a parachute, and the next craft starts with a fresh one.
+  if (ship.chute && (ship.landed || !shipConfig(f).chute)) ship.chute = 0;
   if (m.refueling) {
     f.fuel[0] = Math.min(1, f.fuel[0] + REFUEL_RATE * dt);
     if (f.fuel[0] >= 1) { m.refueling = false; m.refueled = true; flash(f, 'Tanks full. Undock when you are ready.'); }
