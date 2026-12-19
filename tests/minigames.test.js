@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MINIGAMES } from '../src/minigames/index.js';
 import { alienCave, pixelScale } from '../src/minigames/alien-cave/index.js';
-import { makeCourse, LANDER_X, START_X, MOUTH_X } from '../src/minigames/alien-cave/world.js';
+import { makeCourse, START_X } from '../src/minigames/alien-cave/world.js';
 import { createApp } from '../src/app.js';
 import { LEVELS } from '../src/levels/index.js';
 import { returnFromMoon } from '../src/levels/apollo/apollo.js';
@@ -15,12 +15,12 @@ const DT = 1 / 60;
 const makeCanvas = dom => (w, h) => { const e = dom.document.createElement('canvas'); e.width = w; e.height = h; return e; };
 const idle = { pressed: false, held: false };
 
-// A player that hops at the right moment for every rock and pit.
+// A player that hops at the right moment for every rock, and stays on the ground under every spike.
 function botInput(g) {
   if (g.phase !== 'run') return idle;
   const next = g.course.find(o => o.x < g.x - 1 && !o.hit);
   const d = next ? g.x - next.x : Infinity;
-  return { pressed: d <= 24.5 && g.h === 0 && g.stumble === 0 && !g.bot?.has(next), held: false, next };
+  return { pressed: next?.kind === 'rock' && d <= 24.5 && g.h === 0 && g.stumble === 0 && !g.bot?.has(next), held: false, next };
 }
 function playBot(g, seconds, bot = botInput) {
   g.bot = new Set();
@@ -59,18 +59,17 @@ test('the course is the same every time, and leaves room to land between obstacl
   assert.deepEqual(a, b);
   assert.ok(a.length >= 8);
   for (let i = 0; i < a.length; i++) {
-    assert.ok(a[i].x < START_X - 40 && a[i].x > LANDER_X + 40);
-    if (i) assert.ok(a[i - 1].x - a[i].x >= 50, 'spacing');
-    if (a[i].x > MOUTH_X - 14) assert.equal(a[i].kind, 'rock', 'no pits inside the cave');
+    assert.ok(a[i].x < START_X - 40 && a[i].x > 40, 'inside the cave');
+    if (i) assert.ok(a[i - 1].x - a[i].x >= 46, 'spacing');
   }
-  assert.ok(a.some(o => o.kind === 'pit') && a.some(o => o.kind === 'rock'));
+  assert.ok(a.some(o => o.kind === 'spike') && a.some(o => o.kind === 'rock'), 'both floor and roof obstacles');
 });
 
-test('walks in, finds the creature, then the run starts', () => {
+test('park, walk in, find the creature, then the run starts, all inside the cave', () => {
   const dom = fakeDom(), g = alienCave.create({ makeCanvas: makeCanvas(dom) });
   const seen = new Set();
-  for (let t = 0; t < 30 && g.phase !== 'run'; t += DT) { alienCave.update(g, DT, idle); seen.add(g.phase); }
-  assert.deepEqual([...seen], ['walk', 'look', 'charge', 'run']);
+  for (let t = 0; t < 40 && g.phase !== 'run'; t += DT) { alienCave.update(g, DT, idle); seen.add(g.phase); }
+  assert.deepEqual([...seen], ['park', 'walk', 'look', 'charge', 'run']);
   assert.equal(g.x, START_X);
   assert.ok(g.beastX > g.x, 'the creature is behind him');
 });
@@ -92,11 +91,39 @@ test('hopping works: up, down, and a tap just before landing still counts', () =
   assert.ok(g.h > 0, 'hopped again');
 });
 
-test('a bot that hops every obstacle gets to the lander and wins', () => {
+test('a bot that hops the rocks and keeps low under the spikes gets out, boards the loader, and reaches the lander', () => {
   const dom = fakeDom(), g = alienCave.create({ makeCanvas: makeCanvas(dom) });
-  playBot(g, 120);
+  const seen = new Set();
+  g.bot = new Set();
+  for (let t = 0; t < 200 && !alienCave.result(g); t += DT) {
+    const input = botInput(g);
+    if (input.pressed) g.bot.add(input.next);
+    alienCave.update(g, DT, input); seen.add(g.phase);
+  }
   assert.deepEqual(alienCave.result(g), { won: true, deaths: 0 });
-  assert.equal(g.stumble, 0);
+  assert.deepEqual([...seen], ['park', 'walk', 'look', 'charge', 'run', 'exit', 'limp']);
+});
+
+test('hopping into a spike hangs you up: you are slowed, and the spike counts once', () => {
+  const dom = fakeDom(), g = alienCave.create({ makeCanvas: makeCanvas(dom) });
+  while (g.phase !== 'run') alienCave.update(g, DT, idle);
+  const spike = g.course.find(o => o.kind === 'spike');
+  g.course.length = 0; g.course.push(spike);
+  g.x = spike.x + 20; g.beastX = g.x + 60;
+  let tapped = false;
+  for (let i = 0; i < 90 && !spike.hit; i++) { alienCave.update(g, DT, { pressed: !tapped, held: false }); tapped = true; }
+  assert.ok(spike.hit, 'hit the spike');
+  assert.ok(g.stumble > 0);
+});
+
+test('a player who walks under a spike without hopping is fine', () => {
+  const dom = fakeDom(), g = alienCave.create({ makeCanvas: makeCanvas(dom) });
+  while (g.phase !== 'run') alienCave.update(g, DT, idle);
+  const spike = g.course.find(o => o.kind === 'spike');
+  g.course.length = 0; g.course.push(spike);
+  g.x = spike.x + 20; g.beastX = g.x + 60;
+  for (let i = 0; i < 90; i++) alienCave.update(g, DT, idle);
+  assert.ok(g.x < spike.x - 5 && !spike.hit);
 });
 
 test('hitting obstacles slows you down and a player who never hops is caught, then starts the run again', () => {

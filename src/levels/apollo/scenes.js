@@ -1,8 +1,8 @@
 // Apollo's cutscenes, each played out in the world around the real craft: the Moon walk, the
 // docking with the command module, and the splashdown. The player's controls are locked while
-// the Moon walk and the docking play. The Moon walk ends with the astronaut wandering off, and
-// the scene fading to black, into a minigame (see src/minigames/). Each scene is { t, pinched, zoom0, ... }: t counts up in
-// real seconds, and pinched means the player zoomed, which turns off the automatic close-up.
+// the Moon walk and the docking play. The Moon walk ends with the astronaut driving off in a
+// rover, and the scene fading to black, into a minigame (see src/minigames/). Each scene is
+// { t, pinched, zoom0, ... }: t counts up in real seconds, and pinched means the player zoomed, which turns off the automatic close-up.
 import { ctx, SX, SY, box, poly } from '../../render/view.js';
 import { pixelGuy } from '../../render/sprites.js';
 import { lcg, wrapAngle } from '../../lib/math.js';
@@ -13,7 +13,9 @@ import { CFG } from '../../vehicles/saturn-v.js';
 
 export const EVA_FLAG_X = 7;                 // metres from the lander to the flag
 export const WALKOFF_T = 6.4, WALKOFF_SPEED = 7;   // s when he sets off after the salute; m/s (a long lunar lope)
-const FADE_DELAY = 0.4, FADE_LEN = 0.7;          // s after he is out of frame; s to go black
+const ROVER_PARK = 5.5, ROVER_ACCEL = 5;       // m from the lander where the rover waits; m/s² as it pulls away
+const SIT_T = 0.45;                            // s he takes to settle into the seat
+const FADE_DELAY = 0.3, FADE_LEN = 0.7;          // s after the rover is out of frame; s to go black
 export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
 
 const newScene = (f, more) => ({ t: 0, pinched: false, zoom0: f.cam.zoom, ...more });
@@ -26,13 +28,18 @@ export function partFlag(y) {
 }
 
 // ---------- the Moon walk ----------
-// An astronaut climbs down, carries the flag out, plants it, salutes, and lopes off to the right
-// to explore. Once he is out of frame the scene fades to black and asks for a minigame.
+// An astronaut climbs down, carries the flag out, plants it, salutes, lopes over to the rover
+// parked beside the lander, and drives off to the right. Once the rover is out of frame the
+// scene fades to black and asks for a minigame (cut to the cave).
 
 export function startMoonwalk(f) { f.m.eva = newScene(f, { flag: false, gone: undefined }); }
 
-// Where he is along the ground (metres from the lander, right is positive) once he has set off.
-const walkoffX = t => -EVA_FLAG_X + 0.7 + WALKOFF_SPEED * (t - WALKOFF_T);
+// Once he has set off, where he is along the ground (metres from the lander, right is positive):
+// he lopes to the rover, sits a moment, and then the rover carries him away.
+const LOPE_LEN = (ROVER_PARK + EVA_FLAG_X - 0.7) / WALKOFF_SPEED;    // s to reach the rover
+const DRIVE_T = WALKOFF_T + LOPE_LEN + SIT_T;                        // s when the rover pulls away
+const walkoffX = t => t < WALKOFF_T + LOPE_LEN ? -EVA_FLAG_X + 0.7 + WALKOFF_SPEED * (t - WALKOFF_T) : roverX(t);
+const roverX = t => ROVER_PARK + (t > DRIVE_T ? 0.5 * ROVER_ACCEL * (t - DRIVE_T) ** 2 : 0);
 // How far right the edge of the screen is, so we know when he has left it.
 const screenEdge = f => viewport.w / 2 / f.cam.s + 1.5;
 
@@ -42,8 +49,23 @@ export function updateMoonwalk(f, dt) {
   closeUp(f, eva, dt, 12);   // move in close enough to see the astronaut, and stay there afterwards
   if (f.ship.landed !== 'moon') { f.m.eva = null; return; }   // called off if the lander leaves
   if (!eva.flag && eva.t >= 4.5) { eva.flag = true; plantFlag(f); }
-  if (eva.t >= WALKOFF_T && eva.gone === undefined && walkoffX(eva.t) > screenEdge(f)) eva.gone = eva.t;
+  if (eva.t >= DRIVE_T && eva.gone === undefined && roverX(eva.t) - 2 > screenEdge(f)) eva.gone = eva.t;
   if (eva.gone !== undefined && eva.t - eva.gone >= FADE_DELAY + FADE_LEN) { f.m.eva = null; f.m.wantMinigame = 'alien-cave'; }
+}
+
+// The lunar rover, in chunky squares, standing on the ground with its middle at x.
+function partRover(x, spin) {
+  ctx.save(); ctx.translate(x, 0);
+  box(-1.45, -1.05, 2.9, 0.4, '#b9bfcc');                                    // chassis
+  box(-1.45, -0.7, 2.9, 0.1, '#6e7686');
+  box(-0.4, -1.2, 0.9, 0.18, '#d9a520');                                     // seat stripe
+  box(-1.15, -1.9, 0.07, 0.85, '#9aa1b0'); box(-1.45, -2.05, 0.7, 0.2, '#e7eaf0'); // antenna and dish
+  box(0.85, -1.9, 0.07, 0.85, '#9aa1b0');                                    // steering bar
+  for (const wx of [-1.2, 0.75]) {                                           // four-square wheels, hubs turn
+    box(wx, -0.75, 0.75, 0.75, '#20232c'); box(wx + 0.22, -0.53, 0.3, 0.3, '#7b8396');
+    box(wx + (spin ? 0.06 : 0.55), -0.7, 0.14, 0.14, '#566075');
+  }
+  ctx.restore();
 }
 
 // Leave a flag standing on the Moon a few metres from the lander.
@@ -79,7 +101,9 @@ export function drawMoonwalk(f) {
   }
   else if (t >= 4.5 && t < 5.2) guy(x3, 0, false, 0, false);
   else if (t >= 5.2 && t < 6.4) guy(x3, 0, false, 0, true);
-  else if (t >= WALKOFF_T) guy(walkoffX(t), -Math.abs(Math.sin(t * 5)) * 0.5, true, step, false);   // lopes off, bouncing in the low gravity
+  else if (t >= WALKOFF_T && t < WALKOFF_T + LOPE_LEN) guy(walkoffX(t), -Math.abs(Math.sin(t * 5)) * 0.5, true, step, false);   // lopes to the rover, bouncing in the low gravity
+  if (t >= WALKOFF_T + LOPE_LEN) { guy(roverX(t) - 0.2, -0.55, true, 0, false); partRover(roverX(t), t > DRIVE_T ? Math.floor(t * 12) % 2 : 0); }   // sat at the wheel
+  else partRover(ROVER_PARK, 0);
   if (eva.gone !== undefined) {                                                  // fade to black: a square far bigger than the screen
     ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, Math.max(0, (t - eva.gone - FADE_DELAY) / FADE_LEN)).toFixed(3) + ')';
     ctx.fillRect(-5000, -5000, 10000, 10000);

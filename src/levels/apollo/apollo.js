@@ -170,7 +170,7 @@ function hudStats(f) {
 
 const endText = f => f.m.moonLanded ? ['Mission complete!', 'To the Moon and back.'] : ['Home safe', 'But nobody walked on the Moon this time.'];
 
-// After the Moon walk the astronaut wanders off and a minigame takes over (src/app.js asks).
+// After the Moon walk the astronaut drives off in the rover and a minigame takes over (src/app.js asks).
 function minigame(f) {
   const id = f.m.wantMinigame;
   f.m.wantMinigame = null;

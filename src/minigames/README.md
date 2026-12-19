@@ -44,6 +44,17 @@ A level gets two optional hooks (see `src/levels/README.md`):
 
 ## Cave (`alien-cave/`)
 
-`art.js` bakes the sprites, `world.js` builds the long cave and the course, `index.js` has the
-phases: `walk` in, `look`, `charge`, then `run` (with `caught` restarting it) and `won`.
-The numbers (speeds, hop height, gaps) are constants at the top of `index.js`.
+A run through a lava tube, with no text anywhere: it all has to read from the pictures.
+
+`art.js` bakes the sprites (astronaut, creature, rocks, roof spikes, the rover and the loader it
+becomes), `world.js` builds the one long line of ground (lander, rover's parking place, cave
+mouth, tunnel, chamber) and the obstacle course, and `index.js` has the phases:
+
+1. `park`: the rover pulls up outside the cave, he climbs out and walks in (cut 2, after the
+   Moon walk's drive-off, which Apollo draws in `src/levels/apollo/scenes.js`).
+2. `walk` and `look`: he reaches the body and the flag in the chamber (cut 3), then `charge`: it comes out of the dark.
+3. `run`: the whole chase is in the cave. Tap to hop the rocks on the floor; do not hop into the spikes hanging from the roof (stay low under them). Hitting either slows you down. `caught` plays the slash and the fall, then restarts the run.
+4. `exit`: out of the cave he boards the rover, which turns into a loader and knocks the creature
+   away. Then `limp`: a cut to him limping to the lander and climbing in.
+
+The numbers (speeds, hop height, gaps, finale timings) are constants at the top of `index.js`.

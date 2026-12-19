@@ -33,6 +33,13 @@ export function pixelCanvas(makeCanvas, w, h) {
     },
     // A rectangle on whole pixels needs no snapping.
     rect(x, y, rw, rh, color) { c.fillStyle = color; c.fillRect(x, y, rw, rh); },
+    // Draw something small (fn gets its own pixel canvas pw x ph) and place it with its top left
+    // at (x, y). Much cheaper than snapping shapes on a huge canvas: use it for details on big pictures.
+    patch(x, y, pw, ph, fn) {
+      const sub = pixelCanvas(makeCanvas, pw, ph);
+      fn(sub);
+      c.drawImage(sub.cv, x, y);
+    },
     // Draw fn() with the origin moved to (x, y), optionally turned, scaled or mirrored.
     at(x, y, { rot = 0, s = 1, flip = false } = {}, fn) {
       c.save(); c.translate(x, y); if (rot) c.rotate(rot); c.scale(flip ? -s : s, s); fn(); c.restore();
