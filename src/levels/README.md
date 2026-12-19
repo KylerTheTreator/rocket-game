@@ -41,6 +41,25 @@ Variants are cheap: spread an existing level and override what differs. That is 
 | `minigame(f)` | Every frame after `update`: return `{ id }` to hand over to a minigame (see `src/minigames/README.md`). The flight waits until it ends |
 | `onMinigameDone(f, result)` | When that minigame ends with a result |
 
+## Optional level fields for big worlds
+
+Left out, a level behaves exactly as Apollo does. The Mars levels set these:
+
+| Field | Effect |
+|---|---|
+| `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet |
+| `zoomMin` | How far the player may zoom out (default `0.012`; a solar system needs about `1e-5`) |
+| `fitFocus` | Switching focus to a body zooms to fit that body's orbit, and Recenter returns to the follow zoom |
+| `kilometres` | The altitude reads in km once it passes 10,000 m |
+
+Bodies in a world take a few more optional fields: `orbit.around: 'earth'` (a moon of another
+satellite; list the parent first), `minPx` (draw as a dot with a label when the body would be
+tinier than this on screen), and `atmosphere({ surface })` (ground density as a fraction of
+Earth's, for thin air). A system takes `maxRingPx` (stop drawing an orbit ring that is
+too large to look like a circle). A `heat` block on a configuration may set `v0`, `v1`, `rhoGlow`
+and `rhoWind` to move where the glow and the wind begin. See `src/worlds/solar-system.js` and
+`src/levels/mars/mars.js` for all of it in use.
+
 ## Flight state the hooks can use
 
 `f.ship` (`x, y, vx, vy, ang, cfg, chute, heatH, landed, dead`), `f.fuel[tank]`, `f.craft`

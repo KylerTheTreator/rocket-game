@@ -13,8 +13,8 @@ export const EARTH_MU = G0 * EARTH_R * EARTH_R;
 export const EARTH_AIR = 375;                 // height of the atmosphere
 export const MOON_R = 0.273 * EARTH_R;
 export const MOON_MU = 1.62 * MOON_R * MOON_R;
-const MOON_DISTANCE = 7 * EARTH_R;
-const BOULDERS = makeBoulders(MOON_R);
+export const MOON_DISTANCE = 7 * EARTH_R;
+export const BOULDERS = makeBoulders(MOON_R);
 
 export function createEarthMoon() {
   const earth = {

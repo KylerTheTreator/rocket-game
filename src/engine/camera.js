@@ -54,15 +54,40 @@ export function setFocus(f, id) {
   if (craft) { if (!cam.free) setCamFree(f, true); cam.fx = cam.fy = 0; }   // a craft: centre on it
 }
 
-// Earth, the Moon, then any other craft, round and round.
+// The zoom (see createCamera) that puts about `extent` metres between the middle of the screen
+// and its nearest edge.
+const zoomForExtent = extent => 300 / extent;
+
+// The zoom that shows all of a body's neighbourhood: the whole system for the primary, a
+// satellite's sphere of influence for a satellite.
+export function fitZoom(f, body) {
+  const sys = f.system;
+  if (body === sys.primary) return zoomForExtent(1.15 * Math.max(body.radius, ...sys.satellites.filter(b => b.parent === body).map(b => b.orbit.distance)));
+  return zoomForExtent(1.1 * Math.max(body.soi, 4 * body.radius));
+}
+// The zoom that shows the ship and the body it is near, for flying.
+export function followZoom(f) {
+  const sys = f.system.at(f.t), near = sys.near(f.ship.x, f.ship.y);
+  return zoomForExtent(2.5 * Math.hypot(f.ship.x - near.x, f.ship.y - near.y) + 100);
+}
+
+// Earth, the Moon, then any other craft, round and round. A level with fitFocus (a whole solar
+// system is too big for one zoom) also shows a body's neighbourhood when it takes the focus.
 export function nextFocus(f) {
   const ids = [...f.system.bodies.map(b => b.id), ...f.craft.map(c => c.id)];
   setFocus(f, ids[(ids.indexOf(f.cam.focus) + 1) % ids.length]);
+  const body = f.level.fitFocus && f.system.body(f.cam.focus);
+  if (body) {
+    if (!f.cam.free) setCamFree(f, true);
+    f.cam.fx = f.cam.fy = 0;
+    f.cam.zoomBack = fitZoom(f, body);
+  }
 }
 
 export function recenter(f) {
   if (f.cam.free) setCamFree(f, false);
   f.cam.ox = f.cam.oy = 0;
+  if (f.level.fitFocus) f.cam.zoomBack = followZoom(f);
 }
 
 // Drag by (dx, dy) screen pixels.
@@ -74,7 +99,7 @@ export function pan(f, dx, dy) {
 }
 
 export function zoomBy(f, k) {
-  f.cam.zoom = Math.max(0.012, Math.min(24, f.cam.zoom * k));
+  f.cam.zoom = Math.max(f.level.zoomMin ?? 0.012, Math.min(24, f.cam.zoom * k));
   f.cam.zoomBack = 0;
   f.level.onPlayerZoom?.(f);   // the player's own zoom wins over a cutscene's close-up
 }
