@@ -3,7 +3,7 @@
 // The engine knows about craft, bodies, fuel, air, heat and ground, and nothing about any
 // particular mission. A level (see levels/README.md) supplies the world, the vehicle, where
 // the flight starts, and hooks for its own rules, goals, cutscenes and extra drawing.
-import { rk4, groundContact, airAt } from './physics.js';
+import { rk4, groundContact, airAt, dynamicTime } from './physics.js';
 import { predict } from './predict.js';
 import { createCamera, updateCamera } from './camera.js';
 import { clamp01, wrapAngle } from '../lib/math.js';
@@ -12,6 +12,13 @@ export const WARPS = [1, 2, 5, 10, 25, 50, 100];
 const STEPS_PER_SECOND = 120;   // physics substeps per simulated second
 const TURN_RATE = 2.6;          // rad/s
 const MAX_WARP_IN_AIR = 3;      // 10x: flying through air is over in a blink any faster
+// Levels with their own warp ladder (level.warps) also get a step size and a top warp that follow
+// how fast things change where the ship is (see dynamicTime): near a planet the step is never
+// coarser than the usual 1/120 s, far from everything it grows.
+const STEP_PER_DYNAMIC = 0.0007;   // time step as a fraction of the dynamical time
+const WARP_PER_DYNAMIC = 5;        // the fastest warp, as a multiple of the dynamical time
+const WARP_PER_APPROACH = 1.8;     // and no faster than this times (distance to a body's ground / speed towards it):
+                                   // a frame then covers under 3% of the way, so a flyby can be watched
 const DEBRIS_BREAK_SPEED = 8;   // m/s: dropped parts hitting the ground faster are destroyed
 const MAX_DEBRIS = 8;
 // Heating goes with density * v^3. It builds up, and too much destroys the craft.
@@ -29,7 +36,8 @@ export function createFlight(level) {
     rules: level.rules,
     t: 0,                         // simulated seconds
     frameNo: 0,
-    warp: 0,                      // index into WARPS
+    warps: level.warps ?? WARPS,  // the warp ladder
+    warp: 0,                      // index into the ladder
     ship: { x: 0, y: 0, vx: 0, vy: 0, ang: Math.PI / 2, cfg: 0, chute: 0, heatH: 0, landed: null, dead: null },
     fuel: level.vehicle.tanks.map(() => 1),
     craft: [],                    // other craft coasting along (the waiting command module)
@@ -54,7 +62,7 @@ export function shipDrag(f) {
   return c.chute && f.ship.chute === 1 ? c.chute.drag : c.drag;
 }
 
-export function setWarp(f, i) { f.warp = Math.max(0, Math.min(WARPS.length - 1, i)); }
+export function setWarp(f, i) { f.warp = Math.max(0, Math.min(f.warps.length - 1, i)); }
 export function flash(f, text) { f.flashText = text; f.flashUntil = performance.now() + 3500; }
 
 export function die(f, reason, boom) {
@@ -110,9 +118,21 @@ export function update(f, input, dt) {
   f.burning = !ship.dead && !f.done && !locked && input.thrust && tank >= 0 && f.fuel[tank] > 0;
   if (f.burning) { f.hasThrusted = true; if (f.warp) setWarp(f, 0); }
   if (f.warp > MAX_WARP_IN_AIR && !ship.landed && !ship.dead && inAir(sys, ship, half)) setWarp(f, MAX_WARP_IN_AIR);
+  let hMax = 1 / STEPS_PER_SECOND;
+  if (level.warps && !ship.dead) {
+    const tDyn = dynamicTime(sys, ship.x, ship.y);
+    let top = WARP_PER_DYNAMIC * tDyn;
+    for (const b of sys.bodies) {
+      const dx = ship.x - b.x, dy = ship.y - b.y, d = Math.hypot(dx, dy);
+      const closing = -((ship.vx - b.vx) * dx + (ship.vy - b.vy) * dy) / d;
+      if (closing > 0) top = Math.min(top, WARP_PER_APPROACH * Math.max(d - b.radius, 0) / closing);
+    }
+    while (f.warp > 0 && f.warps[f.warp] > top) f.warp--;
+    hMax = Math.max(hMax, STEP_PER_DYNAMIC * tDyn);
+  }
 
-  const total = dt * WARPS[f.warp];
-  const n = Math.max(1, Math.ceil(total * STEPS_PER_SECOND));
+  const total = dt * f.warps[f.warp];
+  const n = Math.max(1, Math.ceil(total / hMax));
   const h = total / n;
   for (let i = 0; i < n; i++) {
     if (!ship.dead) {
@@ -207,12 +227,14 @@ function flyThroughAir(f, half, total) {
   const air = airAt(f.system, ship.x, ship.y, half), b = air.body;
   const rvx = ship.vx - (b ? b.vx : 0), rvy = ship.vy - (b ? b.vy : 0);
   const v = Math.hypot(rvx, rvy), rho = air.rho;
+  // Where the glow and the wind start: Earth's by default, a craft's own for thinner air.
+  const v0 = heat.v0 ?? GLOW_V0, v1 = heat.v1 ?? GLOW_V1, rhoGlow = heat.rhoGlow ?? 0.01, rhoWind = heat.rhoWind ?? 0.03;
   // Speed up or down, relative to the body whose air this is (climbing out does not glow).
   const vr = b ? (rvx * (ship.x - b.x) + rvy * (ship.y - b.y)) / air.r : 0;
   const q = rho * v * v * v * heat.q;
   f.heat = Math.max(0, Math.min(1, (q * heat.glow - HEAT_Q0) / 165000));
-  f.heat = Math.max(f.heat, clamp01((v - GLOW_V0) / (GLOW_V1 - GLOW_V0)) * clamp01(rho / 0.01) * clamp01(1 - vr / 8));
-  f.wind = 0.7 * clamp01(rho / 0.03) * clamp01((v - 12) / 45) * (1 - f.heat);
+  f.heat = Math.max(f.heat, clamp01((v - v0) / (v1 - v0)) * clamp01(rho / rhoGlow) * clamp01(1 - vr / 8));
+  f.wind = 0.7 * clamp01(rho / rhoWind) * clamp01((v - 12) / 45) * (1 - f.heat);
   ship.heatH += (Math.max(0, q - HEAT_Q0) * heat.rate - HEAT_COOL * ship.heatH) * total;
   if (ship.heatH < 0) ship.heatH = 0;
   if (ship.heatH >= 1) { ship.heatH = 1; die(f, 'Burned up in the atmosphere', true); }

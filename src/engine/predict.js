@@ -10,12 +10,16 @@
 //                  impact     where the path meets the ground: { x, y } on screen-free world
 //                             coordinates, plus rel[id] = { x, y } as seen from each satellite
 //                  closed     the path goes once round this body without hitting anything
-//   encounter    null, or { body, x, y }: where a satellite will be when the path enters its pull
+//   encounter    null, or { body, x, y }: where a satellite will be when the path first enters its pull
+//   encounters   every such entry, in order, for when a path meets more than one (the Moon on
+//                the way out, then Mars)
 //   escape       the path leaves the system
 //   minR, maxR   the closest and furthest the path gets from the primary
 //
-// The path starts in the frame of whichever body's pull dominates. Leaving a satellite's pull,
-// it carries on round the primary once more, so the way home is drawn too.
+// The path starts in the frame of whichever body's pull dominates (the smallest sphere of
+// influence it is in: the Moon's, not Earth's). Leaving a satellite's pull, it carries on in the
+// frame of the body that satellite circles; leaving a planet's, it carries on round the primary
+// once more, so the way home is drawn too.
 import { rk4 } from './physics.js';
 
 const MAX_STEPS = 8000;
@@ -27,13 +31,17 @@ export function predict(sys, s0, t0, k, half) {
   let t = t0;
   sys.at(t);
   const r0 = Math.hypot(s.x, s.y);
-  const res = { abs: [s.x, s.y], rel: {}, at: {}, encounter: null, escape: false, minR: r0, maxR: r0 };
+  const res = { abs: [s.x, s.y], rel: {}, at: {}, encounter: null, encounters: [], escape: false, minR: r0, maxR: r0 };
   res.at[P.id] = { ap: null, pe: null, near: null, impact: null, closed: false };
   for (const m of sats) {
     res.rel[m.id] = [s.x - m.x, s.y - m.y];
     res.at[m.id] = { ap: null, pe: null, near: null, impact: null, closed: false };
   }
-  let inside = sats.findIndex(m => Math.hypot(s.x - m.x, s.y - m.y) < m.soi);
+  // The satellite whose sphere of influence the ship is deepest in, or -1.
+  let inside = -1;
+  for (let j = 0, best = Infinity; j < n; j++) {
+    if (sats[j].soi < best && Math.hypot(s.x - sats[j].x, s.y - sats[j].y) < sats[j].soi) { inside = j; best = sats[j].soi; }
+  }
   let swept = 0, rising = null, leftSat = false;
   let prevAng = inside >= 0 ? Math.atan2(s.y - sats[inside].y, s.x - sats[inside].x) : Math.atan2(s.y, s.x);
   // Per satellite: where it was at the start of the step, how far we were from it, and whether
@@ -77,11 +85,13 @@ export function predict(sys, s0, t0, k, half) {
         res.minR = gP;
         break;
       }
-      const j = d2.findIndex((d, jj) => d < sats[jj].soi);
+      let j = -1;
+      for (let jj = 0, best = Infinity; jj < n; jj++) if (sats[jj].soi < best && d2[jj] < sats[jj].soi) { j = jj; best = sats[jj].soi; }
       if (j >= 0) {
         // Entering a satellite's pull: remember where it will be and switch to its view.
         inside = j;
         res.encounter = { body: sats[j].id, x: sats[j].x, y: sats[j].y };
+        res.encounters.push(res.encounter);
         res.abs.push(s.x, s.y);
         pushRel();
         swept = 0; rising = null; prevAng = Math.atan2(ry[j], rx[j]);
@@ -106,6 +116,34 @@ export function predict(sys, s0, t0, k, half) {
         res.abs.push(imp.x, imp.y);
         for (const m of sats) res.rel[m.id].push(imp.rel[m.id].x, imp.rel[m.id].y);
         break;
+      }
+      if (sys.nested) {
+        // A satellite of this satellite (the Moon, inside Earth's pull): switch to its view.
+        let k = -1;
+        for (let jj = 0, best = Infinity; jj < n; jj++) {
+          if (jj === inside || !(sats[jj].soi < best && d2[jj] < sats[jj].soi)) continue;
+          let p = sats[jj].parent;
+          while (p && p !== M) p = p.parent;
+          if (p === M) { k = jj; best = sats[jj].soi; }
+        }
+        if (k >= 0) {
+          inside = k;
+          const enc = { body: sats[k].id, x: sats[k].x, y: sats[k].y };
+          if (!res.encounter) res.encounter = enc;
+          res.encounters.push(enc);
+          res.abs.push(s.x, s.y);
+          pushRel();
+          swept = 0; rising = null; prevAng = Math.atan2(ry[k], rx[k]);
+          continue;
+        }
+      }
+      if (dm2 > M.soi * 1.1 && M.parent !== P) {
+        // Out of a moon's pull but still in its planet's: carry on in the planet's view.
+        inside = sats.indexOf(M.parent);
+        res.abs.push(s.x, s.y);
+        pushRel();
+        swept = 0; rising = null; prevAng = Math.atan2(ry[inside], rx[inside]);
+        continue;
       }
       if (dm2 > M.soi * 1.1) {
         // Out of the satellite's pull: carry on round the primary, so the way home is drawn too.

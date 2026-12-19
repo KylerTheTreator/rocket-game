@@ -3,17 +3,18 @@
 export const G0 = 9.81;   // m/s^2: Earth's surface gravity, the yardstick for drag and thrust
 
 // An atmosphere: how high it reaches, the height over which density falls by a factor e, and
-// how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge).
-export function atmosphere({ height, scaleHeight, tint, rim }) {
-  return { height, scaleHeight, tint, rim, top: Math.exp(-height / scaleHeight) };
+// how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
+// is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
+export function atmosphere({ height, scaleHeight, tint, rim, surface = 1 }) {
+  return { height, scaleHeight, tint, rim, surface, top: Math.exp(-height / scaleHeight) };
 }
 
-// Relative air density at height h: 1 at the ground, an exponential fall-off, and exactly 0
-// at the top of the atmosphere.
+// Air density at height h, as a fraction of Earth's at the ground: atm.surface at the ground, an
+// exponential fall-off, and exactly 0 at the top of the atmosphere.
 export function density(atm, h) {
   if (h >= atm.height) return 0;
   if (h < 0) h = 0;
-  return (Math.exp(-h / atm.scaleHeight) - atm.top) / (1 - atm.top);
+  return (Math.exp(-h / atm.scaleHeight) - atm.top) / (1 - atm.top) * atm.surface;
 }
 
 const NO_AIR = Object.freeze({ body: null, r: 0, rho: 0 });
@@ -26,6 +27,15 @@ export function airAt(sys, x, y, half) {
     if (rho > 0) return { body: b, r, rho };
   }
   return NO_AIR;
+}
+
+// How quickly things change round (x, y), in seconds: the shortest of sqrt(d^3 / mu) over the
+// bodies, d being the distance to each. Near a planet it is short, far from everything long. The
+// time step and the fastest safe time warp follow it.
+export function dynamicTime(sys, x, y) {
+  let t = Infinity;
+  for (const b of sys.bodies) { const d = Math.hypot(x - b.x, y - b.y); t = Math.min(t, Math.sqrt(d * d * d / b.mu)); }
+  return t;
 }
 
 // Acceleration on a craft at (x, y) moving at (vx, vy): every body's gravity (inverse square),

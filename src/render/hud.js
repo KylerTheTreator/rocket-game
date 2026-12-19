@@ -19,6 +19,12 @@ function wrapText(text, x, y, maxW, color) {
   return y + 17;
 }
 
+// A distance for a level with planet-sized numbers: metres, then kilometres.
+export function distance(m) {
+  const a = Math.abs(m);
+  return a < 10000 ? Math.round(m) + ' m' : (m / 1000).toFixed(a < 100000 ? 1 : 0) + ' km';
+}
+
 function bar(x, y, w, frac, color) {
   ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(x, y, w, 6);
   ctx.fillStyle = color; ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), 6);
@@ -58,7 +64,7 @@ export function drawHud(f, topBox) {
     y += 26;
   };
   stat('Speed', v.toFixed(1) + ' m/s', true);
-  stat('Altitude', Math.round(alt) + ' m', false);
+  stat('Altitude', f.level.kilometres ? distance(alt) : Math.round(alt) + ' m', false);
   for (const [name, value] of extra) stat(name, value, false);
   if (showFuel) gauge(f.vehicle.tanks[tank].name + ' fuel', f.fuel[tank], f.fuel[tank] > 0.25 ? '#8df0a8' : '#ff8f8f');
   if (showHeat) gauge('Heat', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166');
@@ -101,14 +107,14 @@ export function drawHud(f, topBox) {
 function flightStatus(f, near, r, v, half) {
   const pred = f.pred, P = f.system.primary;
   if (f.ship.landed) return ['', ''];
+  const own = f.level.status?.(f, near);
+  if (own) return own;
   if (near !== P) {
     const at = pred && pred.at[near.id];
     if (at && at.impact) return ['Path hits the ' + near.name, '#ff8f8f'];
     if (at && at.closed) return ['Orbiting the ' + near.name, '#8df0a8'];
     return ['Flying past the ' + near.name, '#ffd166'];
   }
-  const own = f.level.status?.(f, near);
-  if (own) return own;
   if (pred && pred.at[P.id].impact) return ['Path hits the ' + P.groundName, '#ff8f8f'];
   if (pred && pred.encounter) return ['On course to meet the ' + f.system.body(pred.encounter.body).name, '#9ad7ff'];
   if (v * v / 2 - P.mu / r >= 0) return ['Escaping ' + P.name, '#c9a6ff'];

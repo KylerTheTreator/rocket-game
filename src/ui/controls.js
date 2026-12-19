@@ -1,6 +1,6 @@
 // The player's controls: the on-screen buttons, the keyboard, and dragging, pinching and the
 // scroll wheel on the canvas. Also keeps the buttons showing the state of the flight.
-import { WARPS, setWarp, openChute, shipConfig, shipHalf } from '../engine/flight.js';
+import { setWarp, openChute, shipConfig, shipHalf } from '../engine/flight.js';
 import { setCamFree, nextFocus, recenter, pan, zoomBy, focusName } from '../engine/camera.js';
 import { airAt } from '../engine/physics.js';
 
@@ -103,7 +103,7 @@ export function createButtonSync(doc) {
     // Lit up while it is safe to open: in the air and slow enough.
     const lit = chuteOk && Math.hypot(ship.vx, ship.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
     set('chute', 'on', lit, (el, on) => el.classList.toggle('on', on));
-    set('warpLabel', 'html', WARPS[f.warp] + '&times;', (el, h) => { el.innerHTML = h; });
+    set('warpLabel', 'html', f.warps[f.warp] + '&times;', (el, h) => { el.innerHTML = h; });
     set('cam', 'text', f.cam.free ? 'Cam: Free' : 'Cam: Follow', (el, t) => { el.textContent = t; });
     set('focus', 'text', focusName(f), (el, t) => { el.textContent = t; });
     set('recenter', 'shown', f.cam.offCentre, (el, on) => { el.style.display = on ? '' : 'none'; });
