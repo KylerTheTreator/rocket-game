@@ -25,9 +25,12 @@ const ROCK = '#3d4252', INTERIOR = '#1b2030', SURF_W = -SURFACE_X0;
 // What gets in the way on the run out, from the chamber to the mouth: rocks to hop (three
 // heights), spikes hanging from the roof that you must stay low under, and a few puzzles that
 // make you choose how high to hop:
-//   low:       a small rock directly under a short spike, so only a quick low hop clears both
 //   rockSpike: a rock, and a spike right behind it, so a big hop lands you in the spike
 //   spikeRock: a spike, then a rock close behind, so you must wait, then hop at the last moment
+//   twin:      two rocks one close behind the other: a hop for each, with little time between
+//   steps:     a small rock, then a tall one soon after: a quick hop, then a full one
+//   sandwich:  a rock with a spike on either side, so the hop has to be just high enough
+// (Never a rock and a spike at the same spot: spikes and rocks only ever come one after another.)
 // A hop's height is how long you hold (see index.js). A test plays the seeded course with a
 // bot, so every pattern here has to be possible.
 export const ROCK_SMALL = 0, ROCK_MID = 1, ROCK_TALL = 2;
@@ -38,13 +41,20 @@ const spikeFor = (x, room) => spike(x, Math.round(ceilingHeight(x) - HEAD - room
 const PATTERNS = {
   rock: x => [rock(x, ROCK_MID)], tallRock: x => [rock(x, ROCK_TALL)], smallRock: x => [rock(x, ROCK_SMALL)],
   spike: x => [spikeFor(x, 6)], tightSpike: x => [spikeFor(x, 3)],
-  low: x => [rock(x, ROCK_SMALL), spikeFor(x, 12.5)],
   rockSpike: x => [rock(x, ROCK_MID), spikeFor(x - 18, 6.5)],
   tallRockSpike: x => [rock(x, ROCK_TALL), spikeFor(x - 30, 5)],
   spikeRock: x => [spikeFor(x, 3), rock(x - 26, ROCK_MID)],
+  twin: x => [rock(x, ROCK_MID), rock(x - 32, ROCK_MID)],
+  steps: x => [rock(x, ROCK_SMALL), rock(x - 28, ROCK_TALL)],
+  sandwich: x => [spikeFor(x + 20, 6), rock(x, ROCK_MID), spikeFor(x - 20, 6)],
+  spikeRun: x => [spikeFor(x, 6), spikeFor(x - 22, 4), spikeFor(x - 44, 6)],
 };
 // Easy ones first, the puzzles getting closer together towards the mouth.
-const ORDER = ['rock', 'spike', 'tallRock', 'rockSpike', 'low', 'tightSpike', 'spikeRock', 'tallRockSpike', 'low', 'smallRock', 'rockSpike', 'spikeRock', 'tallRock'];
+const ORDER = [
+  'rock', 'spike', 'twin', 'tallRock', 'rockSpike', 'smallRock', 'tightSpike', 'spikeRock', 'steps',
+  'tallRockSpike', 'rock', 'spikeRun', 'twin', 'rockSpike', 'sandwich', 'spikeRock', 'smallRock', 'tallRock',
+  'tightSpike', 'steps', 'rockSpike', 'sandwich', 'spikeRock', 'tallRockSpike', 'twin', 'tallRock',
+];
 export function makeCourse() {
   const rnd = lcg(2109), list = [];
   let x = START_X - 56;
@@ -52,7 +62,7 @@ export function makeCourse() {
     const part = PATTERNS[name](Math.round(x));
     if (Math.min(...part.map(o => o.x)) < 70) break;
     list.push(...part);
-    x = Math.min(...part.map(o => o.x)) - (52 + rnd() * 20);
+    x = Math.min(...part.map(o => o.x)) - (40 + rnd() * 14);
   }
   return list.sort((a, b) => b.x - a.x);
 }
