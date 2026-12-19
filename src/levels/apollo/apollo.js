@@ -10,7 +10,7 @@ import { setFocus } from '../../engine/camera.js';
 import { at } from '../../render/view.js';
 import { drawLaunchSite } from './launch-site.js';
 import {
-  partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, startDocking, updateDocking, drawDockingFlash,
+  partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, drawMoonwalkBehind, startDocking, updateDocking, drawDockingFlash,
   startSplashdown, updateSplashdown, drawSplashdown,
 } from './scenes.js';
 
@@ -185,6 +185,7 @@ function onPlayerZoom(f) { for (const o of [f.m.eva, f.m.dock, f.m.splash]) if (
 function drawOnBody(f, body) { if (body.id === 'earth') drawLaunchSite(f, body); }
 
 function drawShip(f) {
+  if (f.m.eva) drawMoonwalkBehind(f);          // the rover starts out behind the lander (the lander itself is drawn after)
   if (!f.m.splash) return false;
   drawSplashdown(f, (x, y, ang) => at(x, y, ang, f.cam.s, () => f.vehicle.draw(CFG.CM, false)));
   return true;

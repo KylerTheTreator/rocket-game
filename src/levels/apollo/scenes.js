@@ -14,6 +14,10 @@ import { CFG } from '../../vehicles/saturn-v.js';
 export const EVA_FLAG_X = 7;                 // metres from the lander to the flag
 export const WALKOFF_T = 6.4, WALKOFF_SPEED = 7;   // s when he sets off after the salute; m/s (a long lunar lope)
 const ROVER_PARK = 5.5, ROVER_ACCEL = 5;       // m from the lander where the rover waits; m/s² as it pulls away
+// The rover is stowed on its end behind the lander's right leg, and is let down while he plants the flag.
+const STOW_X = 2.7, STOW_Y = 1.5;              // m: where its rear wheel hangs, and how high above the ground
+const DROP_T = 4.3, DROP_LEN = 1.3;            // s it is let go; s it takes to fall in the Moon's weak gravity
+const BOUNCE_LEN = 0.5, ROLL_T = DROP_T + DROP_LEN + 0.45, ROLL_LEN = 1.0;   // s it bounces; s when it rolls out; s it takes
 const SIT_T = 0.45;                            // s he takes to settle into the seat
 const FADE_DELAY = 0.3, FADE_LEN = 0.7;          // s after the rover is out of frame; s to go black
 export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
@@ -38,8 +42,22 @@ export function startMoonwalk(f) { f.m.eva = newScene(f, { flag: false, gone: un
 // he lopes to the rover, sits a moment, and then the rover carries him away.
 const LOPE_LEN = (ROVER_PARK + EVA_FLAG_X - 0.7) / WALKOFF_SPEED;    // s to reach the rover
 const DRIVE_T = WALKOFF_T + LOPE_LEN + SIT_T;                        // s when the rover pulls away
+const REAR = 1.2;                                                    // m from the rover's middle back to the edge of its rear wheel
 const walkoffX = t => t < WALKOFF_T + LOPE_LEN ? -EVA_FLAG_X + 0.7 + WALKOFF_SPEED * (t - WALKOFF_T) : roverX(t);
 const roverX = t => ROVER_PARK + (t > DRIVE_T ? 0.5 * ROVER_ACCEL * (t - DRIVE_T) ** 2 : 0);
+// Where the rover is at time t: the pivot (its rear wheel's edge), how high that is, how far it has
+// tipped over (-90° = standing on its end, 0 = on its wheels), and whether its wheels are turning.
+function roverPose(t) {
+  if (t < DROP_T) return { x: STOW_X, y: -STOW_Y, ang: -Math.PI / 2, spin: -1 };
+  const u = Math.min(1, (t - DROP_T) / DROP_LEN);                       // let go: falls and tips over together
+  if (t < DROP_T + DROP_LEN) return { x: STOW_X, y: -STOW_Y * (1 - u * u), ang: -Math.PI / 2 * (1 - u * u), spin: -1 };
+  const b = t - DROP_T - DROP_LEN;                                       // lands, bounces twice, settles
+  const bounce = b < BOUNCE_LEN ? 0.35 * Math.abs(Math.sin(b / BOUNCE_LEN * Math.PI * 1.5)) * (1 - b / BOUNCE_LEN) : 0;
+  if (t < ROLL_T) return { x: STOW_X, y: -bounce, ang: 0, spin: -1 };
+  const r = Math.min(1, (t - ROLL_T) / ROLL_LEN), e = 1 - (1 - r) ** 2;   // rolls out from behind the lander
+  if (t < DRIVE_T) return { x: STOW_X + (ROVER_PARK - REAR - STOW_X) * e, y: 0, ang: 0, spin: r < 1 ? Math.floor(t * 12) % 2 : 0 };
+  return { x: roverX(t) - REAR, y: 0, ang: 0, spin: Math.floor(t * 12) % 2 };
+}
 // How far right the edge of the screen is, so we know when he has left it.
 const screenEdge = f => viewport.w / 2 / f.cam.s + 1.5;
 
@@ -53,9 +71,10 @@ export function updateMoonwalk(f, dt) {
   if (eva.gone !== undefined && eva.t - eva.gone >= FADE_DELAY + FADE_LEN) { f.m.eva = null; f.m.wantMinigame = 'alien-cave'; }
 }
 
-// The lunar rover, in chunky squares, standing on the ground with its middle at x.
-function partRover(x, spin) {
-  ctx.save(); ctx.translate(x, 0);
+// The lunar rover, in chunky squares, drawn from the edge of its rear wheel (the origin) and tipped by ang.
+function partRover({ x, y, ang, spin }) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.translate(REAR, 0);
+  const sp = spin < 0 ? 0 : spin;
   box(-1.45, -1.05, 2.9, 0.4, '#b9bfcc');                                    // chassis
   box(-1.45, -0.7, 2.9, 0.1, '#6e7686');
   box(-0.4, -1.2, 0.9, 0.18, '#d9a520');                                     // seat stripe
@@ -63,9 +82,19 @@ function partRover(x, spin) {
   box(0.85, -1.9, 0.07, 0.85, '#9aa1b0');                                    // steering bar
   for (const wx of [-1.2, 0.75]) {                                           // four-square wheels, hubs turn
     box(wx, -0.75, 0.75, 0.75, '#20232c'); box(wx + 0.22, -0.53, 0.3, 0.3, '#7b8396');
-    box(wx + (spin ? 0.06 : 0.55), -0.7, 0.14, 0.14, '#566075');
+    box(wx + (sp ? 0.06 : 0.55), -0.7, 0.14, 0.14, '#566075');
   }
   ctx.restore();
+}
+
+// Dust thrown up where the rover lands: a few grey squares that spread out and fade.
+function partDust(x, t) {
+  for (let i = 0; i < 9; i++) {
+    const side = i % 2 ? 1 : -1, k = t / 1.2, r = (0.4 + (i % 4) * 0.3) * k * 2.2;
+    ctx.globalAlpha = Math.max(0, 0.7 * (1 - k));
+    box(x + side * (0.3 + r * (1 + i * 0.08)), -0.15 - Math.sin(k * Math.PI) * (0.3 + (i % 3) * 0.25), 0.28, 0.2, '#a9aeb8');
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Leave a flag standing on the Moon a few metres from the lander.
@@ -79,14 +108,35 @@ function plantFlag(f) {
   f.debris.push(fl);
 }
 
-// Drawn in chunky squares, standing on the Moon's surface.
-export function drawMoonwalk(f) {
-  const ship = f.ship, moon = f.system.at(f.t).body('moon');
-  const eva = f.m.eva, t = eva.t, P = 0.22, a = Math.atan2(ship.y - moon.y, ship.x - moon.x);
-  const top = ship.cfg === CFG.LM ? -2.7 : 0;            // where the cabin floor is
+// The Moon's surface under the lander, as a frame to draw in: ground at y = 0, up is -y, metres.
+function inMoonFrame(f, draw) {
+  const ship = f.ship, moon = f.system.at(f.t).body('moon'), a = Math.atan2(ship.y - moon.y, ship.x - moon.x);
   ctx.save();
   ctx.translate(SX(moon.x + Math.cos(a) * moon.radius), SY(moon.y + Math.sin(a) * moon.radius));
-  ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);  // ground at y = 0, up is -y
+  ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);
+  draw();
+  ctx.restore();
+}
+
+// The rover is drawn before the lander, so that it starts out behind it and comes out from there.
+export function drawMoonwalkBehind(f) {
+  const t = f.m.eva.t;
+  inMoonFrame(f, () => {
+    partRover(roverPose(t));
+    const land = t - DROP_T - DROP_LEN;
+    if (land > 0 && land < 1.2) partDust(STOW_X + 1.4, land);
+  });
+}
+
+// Drawn in chunky squares, standing on the Moon's surface.
+export function drawMoonwalk(f) {
+  inMoonFrame(f, () => drawAstronaut(f));
+}
+
+function drawAstronaut(f) {
+  const ship = f.ship;
+  const eva = f.m.eva, t = eva.t, P = 0.22;
+  const top = ship.cfg === CFG.LM ? -2.7 : 0;            // where the cabin floor is
   const guy = (x, yf, right, step, salute) => pixelGuy(x, yf, P, right, step, salute);
   const out = t > 1;                                                          // the hatch stays open
   if (out) box(-1.95, top - 1.25, 0.5, 1.05, '#1a1d24');                       // open hatch
@@ -102,13 +152,11 @@ export function drawMoonwalk(f) {
   else if (t >= 4.5 && t < 5.2) guy(x3, 0, false, 0, false);
   else if (t >= 5.2 && t < 6.4) guy(x3, 0, false, 0, true);
   else if (t >= WALKOFF_T && t < WALKOFF_T + LOPE_LEN) guy(walkoffX(t), -Math.abs(Math.sin(t * 5)) * 0.5, true, step, false);   // lopes to the rover, bouncing in the low gravity
-  if (t >= WALKOFF_T + LOPE_LEN) { guy(roverX(t) - 0.2, -0.55, true, 0, false); partRover(roverX(t), t > DRIVE_T ? Math.floor(t * 12) % 2 : 0); }   // sat at the wheel
-  else partRover(ROVER_PARK, 0);
+  if (t >= WALKOFF_T + LOPE_LEN) guy(roverX(t) - 0.2, -0.75, true, 0, false);   // sat at the wheel
   if (eva.gone !== undefined) {                                                  // fade to black: a square far bigger than the screen
     ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, Math.max(0, (t - eva.gone - FADE_DELAY) / FADE_LEN)).toFixed(3) + ')';
     ctx.fillRect(-5000, -5000, 10000, 10000);
   }
-  ctx.restore();
 }
 
 // ---------- docking ----------
