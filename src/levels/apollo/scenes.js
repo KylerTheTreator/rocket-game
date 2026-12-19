@@ -23,6 +23,8 @@ const FADE_DELAY = 0.3, FADE_LEN = 0.7;          // s after the rover is out of 
 export const DOCK_LEN = 3, SPLASH_LEN = 9;   // seconds
 
 const newScene = (f, more) => ({ t: 0, pinched: false, zoom0: f.cam.zoom, ...more });
+// The Earth the splashdown happens on (where it is now: in a Sun-centred world it is not at the origin).
+const earthOf = f => f.system.at(f.t).body('earth');
 
 // The flag left on the Moon: 3 tall, drawn like a vehicle part.
 export function partFlag(y) {
@@ -222,7 +224,7 @@ const splashSink = splash => 1.1 + 0.5 * Math.exp(-splash.t * 1.2) * Math.cos(sp
 
 // The capsule, sunk and rocking, with the scene round it.
 export function drawSplashdown(f, drawCapsule) {
-  const ship = f.ship, splash = f.m.splash, a = Math.atan2(ship.y, ship.x), sink = splashSink(splash);
+  const ship = f.ship, splash = f.m.splash, earth = earthOf(f), a = Math.atan2(ship.y - earth.y, ship.x - earth.x), sink = splashSink(splash);
   const x = ship.x - Math.cos(a) * sink, y = ship.y - Math.sin(a) * sink;
   const ang = ship.ang + 0.1 * Math.exp(-splash.t / 3) * Math.sin(splash.t * 2.2);
   drawCapsule(x, y, ang);
@@ -230,10 +232,10 @@ export function drawSplashdown(f, drawCapsule) {
 }
 
 function drawSplashScene(f) {
-  const ship = f.ship, splash = f.m.splash, R = f.system.primary.radius;
-  const t = splash.t, a = Math.atan2(ship.y, ship.x), top = -(5 - splashSink(splash));
+  const ship = f.ship, splash = f.m.splash, earth = earthOf(f), R = earth.radius;
+  const t = splash.t, a = Math.atan2(ship.y - earth.y, ship.x - earth.x), top = -(5 - splashSink(splash));
   ctx.save();
-  ctx.translate(SX(Math.cos(a) * R), SY(Math.sin(a) * R));
+  ctx.translate(SX(earth.x + Math.cos(a) * R), SY(earth.y + Math.sin(a) * R));
   ctx.rotate(Math.PI / 2 - a); ctx.scale(f.cam.s, f.cam.s);   // water line at y = 0, up is -y
   if (splash.chute && t < 6) {
     const k = Math.min(1, t / 2), cx = 7 + 3 * k, cy = -12 * (1 - k) * (1 - k);

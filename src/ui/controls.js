@@ -107,7 +107,7 @@ export function createButtonSync(doc) {
   };
   return f => {
     const ship = f.ship, cfg = shipConfig(f);
-    const action = (ship.dead || f.done) ? '' : cfg.action;
+    const action = (ship.dead || f.done) ? '' : (f.level.stageLabel?.(f) ?? cfg.action);
     set('stage', 'text', action, (el, a) => { el.textContent = a || 'Stage'; el.classList.toggle('off', !a); });
     const chuteOk = !ship.dead && !f.done && !!cfg.chute && ship.chute === 0;
     set('chute', 'off', chuteOk, (el, ok) => el.classList.toggle('off', !ok));

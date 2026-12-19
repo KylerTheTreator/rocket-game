@@ -51,6 +51,7 @@ Left out, a level behaves exactly as Apollo does. The Mars levels set these:
 | `zoomMin` | How far the player may zoom out (default `0.012`; a solar system needs about `1e-5`) |
 | `fitFocus` | Switching focus to a body zooms to fit that body's orbit, and Recenter returns to the follow zoom |
 | `kilometres` | The altitude reads in km once it passes 10,000 m |
+| `stageLabel(f)` | Text for the Stage button when it is not the configuration's own `action` (return `null` to use that). The Mars level uses it for Refuel / Undock while docked at the station |
 
 Bodies in a world take a few more optional fields: `orbit.around: 'earth'` (a moon of another
 satellite; list the parent first), `minPx` (draw as a dot with a label when the body would be

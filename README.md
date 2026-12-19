@@ -40,7 +40,7 @@ src/engine/           everything that isn't about a particular mission
   flight.js             one attempt at a level: ship, fuel, heat, crashes, each frame's update
   camera.js             follow and free views, focus, zoom, turning to the ground
 src/worlds/           places to fly: Earth and the Moon, the Sun and Mars, their look and surfaces
-src/vehicles/         craft to fly: the Saturn V and Apollo spacecraft, the Ares Mars ship
+src/vehicles/         craft to fly: the Saturn V and Apollo spacecraft, the Ares Mars mission craft (tug, lander, ascent vehicle)
 src/levels/           missions; see src/levels/README.md to add one
 src/minigames/        short silly games that take over the screen; see src/minigames/README.md
 src/render/           drawing: the world, craft, paths, air effects, the HUD
