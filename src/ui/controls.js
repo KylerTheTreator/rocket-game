@@ -18,7 +18,6 @@ export function attachControls(app, doc, win) {
     recenter: f => recenter(f),
     stage: f => f.level.stage(f),
     chute: f => openChute(f),
-    reset: () => app.restart(),
     menu: () => app.setMenu(true),
     mgExit: () => app.exitMinigame(),
   };
@@ -36,7 +35,7 @@ export function attachControls(app, doc, win) {
   }
   // Tapped buttons: act as soon as they are touched.
   const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
-                 reset: 'reset', menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
+                 menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
   for (const [id, name] of Object.entries(TAPS)) $(id).addEventListener('pointerdown', e => { e.preventDefault(); act(name); });
 
   // In a minigame the whole screen is one button (tap or Space), and the flight's controls are off.
@@ -58,7 +57,6 @@ export function attachControls(app, doc, win) {
     else if (e.key === 'f' || e.key === 'F') act('cam');
     else if (e.key === 'm' || e.key === 'M') act('focus');
     else if (e.key === 'c' || e.key === 'C') act('recenter');
-    else if (e.key === 'r' || e.key === 'R') act('reset');
   });
   win.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; if (app.minigame) mgUp(); });
   win.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });

@@ -46,7 +46,7 @@ export function drawHud(f, topBox) {
   const extra = level.hudStats?.(f) ?? [];
   const showFuel = !rules.unlimitedFuel && tank >= 0 && !ship.dead;
   const showHeat = ship.heatH > 0.01;
-  let y = topBox.top + 18;   // clear of the fade iOS draws under the status bar
+  let y = topBox.top;   // the buttons already start below the fade iOS draws under the status bar
   ctx.fillStyle = 'rgba(5,7,15,.6)';
   ctx.fillRect(x0 - 8, y - 6, pw + 16, 56 + 18 * extra.length + (showFuel ? 26 : 0) + (showHeat ? 26 : 0));
   ctx.textBaseline = 'top';

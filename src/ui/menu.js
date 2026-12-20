@@ -1,4 +1,21 @@
 // The mission menu: one card per level, then one per minigame (to play them directly).
+// Continue and Restart, shown once a mission has been started so opening the menu never costs you
+// your flight. Restart asks first. Returns a function that updates them; call it when the menu opens.
+export function attachResume(doc, app) {
+  const $ = id => doc.getElementById(id);
+  const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+  const askNo = () => { show('restart', true); show('sure', false); };
+  $('continue').addEventListener('click', () => app.setMenu(false));
+  $('restart').addEventListener('click', () => { show('restart', false); show('sure', true); });
+  $('sureNo').addEventListener('click', askNo);
+  $('sureYes').addEventListener('click', () => { app.restart(); app.setMenu(false); });
+  return () => {
+    askNo();
+    show('resume', app.inProgress);
+    if (app.inProgress) $('continueText').textContent = 'Back to ' + app.level.title;
+  };
+}
+
 export function buildMenu(doc, levels, onPick, minigames = [], onPickMinigame = () => {}) {
   const menu = doc.getElementById('menu');
   const addCard = (item, key, onClick) => {
