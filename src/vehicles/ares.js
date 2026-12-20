@@ -31,12 +31,14 @@ export const DRAG_CHUTE = G0 / (5 * 5);        // Earth: the capsule under its p
 // Bare craft heat as little as in Apollo. The Mars shield takes far more, and its glow starts at the
 // speeds a Mars entry has (Earth's reentry is faster and in much thicker air). Without it the
 // lander can't take any heat. The capsule's own shield is Apollo's.
+// On Mars the fire shows only at the top speeds of the entry (v0..v1, m/s): glow is low because
+// the air near the ground is thick enough that density * v^3 alone would keep a slow craft burning.
 const BARE_HEATING = { q: 1, glow: 1, rate: 1 / 60000 };
 // Embers on Mars: it is slower than Earth's air, so they must be thrown back harder to look right:
 // sparkCarry is how much of the craft's speed they start with, sparkScatter their spread as a share of it.
 const MARS_SPARKS = { sparkCarry: 0.05, sparkScatter: 0.12 };
-const MARS_SHIELD_HEATING = { q: 1200, glow: 1, rate: 1 / 200000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
-const MARS_LANDER_HEATING = { q: 50, glow: 1, rate: 1 / 20000, v0: 15, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
+const MARS_SHIELD_HEATING = { q: 1200, glow: 0.1, rate: 1 / 200000, v0: 25, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
+const MARS_LANDER_HEATING = { q: 50, glow: 0.1, rate: 1 / 20000, v0: 25, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
 const CM_HEATING = { q: 2.5, glow: 1.6, rate: 1 / 200000 };
 const MARS_CHUTE = { maxSpeed: 40, drag: DRAG_MARS_CHUTE };   // rips off above this speed (m/s)
 

@@ -16,9 +16,11 @@
 // body it circles and the radius inside which its pull dominates that body's.
 //
 // Every body pulls on the ship at once (see physics.js). The spheres of influence only decide
-// which body's view a path is drawn in and which body the HUD measures from.
+// which body's view a path is drawn in and which body the HUD measures from, and, in a world
+// with `indirect` set, where the pulls a body's track leaves out are balanced (see physics.js).
+// hill is the radius out to which the body can hold on to things against its parent's tide.
 
-export function createSystem({ primary, satellites = [], escapeRadius, predK, maxRingPx = Infinity }) {
+export function createSystem({ primary, satellites = [], escapeRadius, predK, maxRingPx = Infinity, indirect = false }) {
   Object.assign(primary, { x: 0, y: 0, vx: 0, vy: 0, parent: null });
   let nested = false;
   for (const b of satellites) {
@@ -29,7 +31,16 @@ export function createSystem({ primary, satellites = [], escapeRadius, predK, ma
     b.parent = parent;
     o.w = Math.sqrt(parent.mu / (d * d * d));            // angular speed, rad/s
     b.soi = d * Math.pow(b.mu / parent.mu, 0.4);
+    b.hill = d * Math.cbrt(b.mu / (3 * parent.mu));
     Object.assign(b, { x: 0, y: 0, vx: 0, vy: 0 });
+  }
+  // For each satellite, the bodies its track takes no notice of: all but itself and those it circles.
+  if (indirect) {
+    for (const b of satellites) {
+      const chain = [];
+      for (let c = b; c; c = c.parent) chain.push(c);
+      b.ignores = [primary, ...satellites].filter(o => !chain.includes(o));
+    }
   }
   const R = primary.radius;
   const sys = {
@@ -37,6 +48,7 @@ export function createSystem({ primary, satellites = [], escapeRadius, predK, ma
     satellites,
     bodies: [primary, ...satellites],
     nested,                                              // some satellite circles another satellite
+    indirect,                                            // balance the pulls the tracks leave out (physics.js)
     escapeRadius,                                        // paths reaching this far have escaped
     maxRingPx,                                           // orbits drawn bigger than this on screen are left out (they look like straight lines)
     predK: predK ?? 0.05 * Math.sqrt(primary.mu / (R * R * R)),  // step size for path prediction

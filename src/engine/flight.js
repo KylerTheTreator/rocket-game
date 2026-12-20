@@ -5,6 +5,7 @@
 // the flight starts, and hooks for its own rules, goals, cutscenes and extra drawing.
 import { rk4, groundContact, airAt, dynamicTime } from './physics.js';
 import { predict } from './predict.js';
+import { railsOrbit, coast } from './rails.js';
 import { createCamera, updateCamera } from './camera.js';
 import { clamp01, wrapAngle } from '../lib/math.js';
 
@@ -17,6 +18,8 @@ const MAX_WARP_IN_AIR = 3;      // 10x: flying through air is over in a blink an
 // coarser than the usual 1/120 s, far from everything it grows.
 const STEP_PER_DYNAMIC = 0.0007;   // time step as a fraction of the dynamical time
 const WARP_PER_DYNAMIC = 5;        // the fastest warp, as a multiple of the dynamical time
+const RAILS_WARP_PER_ORBIT = 8;   // on rails (rails.js), the fastest warp as a multiple of the orbit's period in seconds:
+                                   // a frame then covers about an eighth of an orbit
 const WARP_PER_APPROACH = 1.8;     // and no faster than this times (distance to a body's ground / speed towards it):
                                    // a frame then covers under 3% of the way, so a flyby can be watched
 const DEBRIS_BREAK_SPEED = 8;   // m/s: dropped parts hitting the ground faster are destroyed
@@ -120,7 +123,7 @@ export function update(f, input, dt) {
   f.burning = !ship.dead && !f.done && !locked && input.thrust && tank >= 0 && f.fuel[tank] > 0;
   if (f.burning) { f.hasThrusted = true; if (f.warp) setWarp(f, 0); }
   if (f.warp > MAX_WARP_IN_AIR && !ship.landed && !ship.dead && inAir(sys, ship, half)) setWarp(f, MAX_WARP_IN_AIR);
-  let hMax = 1 / STEPS_PER_SECOND;
+  let hMax = 1 / STEPS_PER_SECOND, rails = null;
   if (level.warps && !ship.dead) {
     const tDyn = dynamicTime(sys, ship.x, ship.y);
     let top = WARP_PER_DYNAMIC * tDyn;
@@ -129,12 +132,24 @@ export function update(f, input, dt) {
       const closing = -((ship.vx - b.vx) * dx + (ship.vy - b.vy) * dy) / d;
       if (closing > 0) top = Math.min(top, WARP_PER_APPROACH * Math.max(d - b.radius, 0) / closing);
     }
-    while (f.warp > 0 && f.warps[f.warp] > top) f.warp--;
+    // Faster than that, everything can coast on rails, if everything is on a safe orbit.
+    rails = !f.burning ? railsPlan(f, half) : null;
+    while (f.warp > 0 && f.warps[f.warp] > Math.max(top, rails ? RAILS_WARP_PER_ORBIT * rails.period : 0)) f.warp--;
+    if (f.warps[f.warp] <= top) rails = null;
     hMax = Math.max(hMax, STEP_PER_DYNAMIC * tDyn);
   }
 
   const total = dt * f.warps[f.warp];
-  const n = Math.max(1, Math.ceil(total / hMax));
+  if (rails) {
+    for (const p of rails.list) { const o = p.o, b = p.b; Object.assign(p, { x: o.x - b.x, y: o.y - b.y, vx: o.vx - b.vx, vy: o.vy - b.vy }); }
+    f.t += total;
+    sys.at(f.t);
+    for (const p of rails.list) {
+      if (p.ride) p.vx = p.vy = 0; else coast(p, p.b.mu, total);
+      Object.assign(p.o, { x: p.b.x + p.x, y: p.b.y + p.y, vx: p.b.vx + p.vx, vy: p.b.vy + p.vy });
+    }
+  }
+  const n = rails ? 0 : Math.max(1, Math.ceil(total / hMax));
   const h = total / n;
   for (let i = 0; i < n; i++) {
     if (!ship.dead) {
@@ -221,6 +236,29 @@ export function update(f, input, dt) {
   for (const c of f.craft) if (!c.pred || f.frameNo % 10 === 0) c.pred = predict(sys, c, f.t, c.drag, c.half);
 
   updateCamera(f, dt, half);
+}
+
+// Everything that moves (the ship, the other craft, loose debris), each with the body it can coast
+// round on rails, and the orbital period that sets the top warp: the ship's, or if it is on the
+// ground (it then rides along with its body), the quickest of the others'. Null if anything is
+// not on a safe orbit.
+function railsPlan(f, half) {
+  const sys = f.system, ship = f.ship, list = [];
+  let period = Infinity;
+  if (ship.landed) list.push({ o: ship, b: sys.body(ship.landed), ride: true });
+  else {
+    const r = railsOrbit(sys, ship, half);
+    if (!r) return null;
+    list.push({ o: ship, b: r.body }); period = r.period;
+  }
+  for (const o of [...f.craft, ...f.debris]) {
+    if (o.fixed) continue;
+    const r = railsOrbit(sys, o, o.half);
+    if (!r) return null;
+    list.push({ o, b: r.body });
+    if (ship.landed) period = Math.min(period, r.period);
+  }
+  return { list, period };
 }
 
 function inAir(sys, ship, half) {
