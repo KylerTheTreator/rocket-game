@@ -66,8 +66,9 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
     art: { draw: drawMars },
   };
   // predK: the same fraction of the local dynamical time per prediction step as Earth and the
-  // Moon have, so a low Earth orbit is drawn as smoothly as in Apollo.
-  return createSystem({ primary: sun, satellites: [earth, moon, mars], escapeRadius: 3 * MARS_ORBIT, predK: 0.00495, maxRingPx: 3000 });
+  // Moon have, so a low Earth orbit is drawn as smoothly as in Apollo. indirect: Earth's pull
+  // would otherwise drag a Mars orbit into the ground while you wait for the way home (physics.js).
+  return createSystem({ primary: sun, satellites: [earth, moon, mars], escapeRadius: 3 * MARS_ORBIT, predK: 0.00495, maxRingPx: 3000, indirect: true });
 }
 
 // ---------- the cheapest trip, as numbers the levels and tests can use ----------

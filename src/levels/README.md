@@ -47,7 +47,7 @@ Left out, a level behaves exactly as Apollo does. The Mars levels set these:
 
 | Field | Effect |
 |---|---|
-| `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet |
+| `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet. Past that cap, when the ship, the other craft and loose debris are all on safe orbits (clear of air, well inside a planet's Hill radius), everything coasts on exact ellipses (`src/engine/rails.js`), up to 8 × the ship's orbital period in warp |
 | `zoomMin` | How far the player may zoom out (default `0.012`; a solar system needs about `1e-5`) |
 | `fitFocus` | Switching focus to a body zooms to fit that body's orbit, and Recenter returns to the follow zoom |
 | `kilometres` | The altitude reads in km once it passes 10,000 m |
@@ -57,7 +57,8 @@ Bodies in a world take a few more optional fields: `orbit.around: 'earth'` (a mo
 satellite; list the parent first), `minPx` (draw as a dot with a label when the body would be
 tinier than this on screen), and `atmosphere({ surface })` (ground density as a fraction of
 Earth's, for thin air). A system takes `maxRingPx` (stop drawing an orbit ring that is
-too large to look like a circle). A `heat` block on a configuration may set `v0`, `v1`, `rhoGlow`
+too large to look like a circle) and `indirect` (near a body, cancel the pulls its fixed track ignores, so
+only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). A `heat` block on a configuration may set `v0`, `v1`, `rhoGlow`
 and `rhoWind` to move where the glow and the wind begin. See `src/worlds/solar-system.js` and
 `src/levels/mars/mars.js` for all of it in use.
 
