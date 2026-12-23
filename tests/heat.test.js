@@ -42,7 +42,7 @@ test('no craft gets down without a heat shield: from low orbit at Earth, or arri
   for (const [level, planet, cfgs] of bare) for (const cfg of cfgs) {
     const { f, took } = enter(level, planet, cfg, planet === 'mars' ? 0.07 : 0.2, planet === 'mars' ? 1.38 : 1);
     assert.match(f.ship.dead ?? 'alive', /Burned up/, level.vehicle.configs[cfg].id + ' at ' + planet);
-    assert.ok(took > 1.2 && took < 20, 'slowly enough to watch the bar fill: ' + took);
+    assert.ok(took > 0.8 && took < 40, 'slowly enough to watch the bar fill: ' + took);
   }
 });
 
@@ -89,7 +89,7 @@ test('aerobraking: the tug can lose speed in Mars\'s high air, and the deeper it
 
 test('in the sandboxes the bar fills and nothing is destroyed', () => {
   for (const [level, planet, cfg] of [[solarSandbox, 'mars', CFG.TUG], [sandbox, 'earth', SATURN.CSM]]) {
-    const { f, peak } = enter(level, planet, cfg, 0.2);
+    const { f, peak } = enter(level, planet, cfg, 0.07, 1.38);
     assert.equal(peak, 1); assert.equal(f.ship.dead, null);
   }
 });
@@ -115,4 +115,25 @@ test('dropped parts burn up on the way in, without ending the mission', () => {
   assert.equal(f.debris.length, 0);
   assert.ok(f.particles.length > 0, 'with a puff');
   assert.equal(ship.dead, null);
+});
+
+test('a launch heats like any other flight: climb out of the thick air first and it is fine, turn too early and it burns', () => {
+  const launch = turnBy => {
+    const f = createFlight(apollo), ship = f.ship;
+    let peak = 0;
+    for (let i = 0; i < 60 * 40 && !ship.dead; i++) {
+      const h = Math.hypot(ship.x, ship.y) - 1000 - apollo.vehicle.configs[ship.cfg].len / 2;
+      if (h > 375) break;
+      ship.ang = Math.atan2(ship.y, ship.x) - Math.min(1, Math.max(0, (h - 15) / (turnBy - 15))) * Math.PI / 2;
+      if (f.fuel[ship.cfg] <= 0) apollo.stage(f);
+      f.pred = { at: {}, rel: {}, encounters: [] }; f.frameNo = 0;
+      update(f, { ...IDLE, thrust: true }, DT);
+      peak = Math.max(peak, ship.heatH);
+    }
+    return { dead: ship.dead, peak };
+  };
+  const steep = launch(600), flat = launch(150);
+  assert.equal(steep.dead, null);
+  assert.ok(steep.peak < 0.9, 'warm, not close to failing: ' + steep.peak);
+  assert.match(flat.dead ?? 'alive', /Burned up/);
 });

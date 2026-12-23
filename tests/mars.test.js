@@ -15,6 +15,10 @@ import { mars, marsLanding, marsReturn, solarSandbox } from '../src/levels/mars/
 
 const DT = 1 / 60;
 const IDLE = { left: false, right: false, thrust: false };
+// The tug's fuel and the speed it has given (m/s) since the tank was full, by the rocket equation.
+const TUG = ARES.tanks[0];
+const tugSpent = fuel => -TUG.dv * Math.log(1 - (1 - fuel) * (1 - 1 / TUG.ratio)) / Math.log(TUG.ratio);
+const tugFuelAfter = dv => 1 - (1 - TUG.ratio ** (-dv / TUG.dv)) / (1 - 1 / TUG.ratio);
 
 // ---------- the world ----------
 
@@ -138,7 +142,7 @@ test('flying the whole way: leave Earth, cross, and be captured by Mars with fue
   }
   assert.ok(best, 'a burn within 1% of the stated one passes Mars between 250 and 900 m up');
   const f = departed(HOHMANN_LEAD, best);
-  f.fuel[0] = 1 - (departureBurn(EARTH_R + 500).dv * best - 0) / ARES.tanks[0].dv;   // the burn's fuel is spent (the station filled the tank)
+  f.fuel[0] = tugFuelAfter(departureBurn(EARTH_R + 500).dv * best);   // the burn's fuel is spent (the station filled the tank)
   // Coast at high warp until Mars's pull takes over.
   let frames = 0;
   while (frames++ < 3000 && f.system.near(f.ship.x, f.ship.y).id !== 'mars') { f.warp = 9; update(f, IDLE, DT); }   // the player keeps asking for more
@@ -167,7 +171,7 @@ test('flying the whole way: leave Earth, cross, and be captured by Mars with fue
     update(f, input, DT);
   }
   assert.ok(f.pred.at.mars.closed, 'in orbit round Mars');
-  const spent = (1 - f.fuel[0]) * ARES.tanks[0].dv;
+  const spent = tugSpent(f.fuel[0]);
   assert.ok(spent < ARES.tanks[0].dv - 50, 'out and in used ' + spent.toFixed(1) + ' m/s of ' + ARES.tanks[0].dv + ', leaving enough to get home');
 });
 
@@ -528,7 +532,7 @@ test('the way home: the burn at the stated moment meets Earth, and the capsule s
   Object.assign(ship, { x: m.x + r * Math.cos(th), y: m.y + r * Math.sin(th), vx: m.vx - v * Math.sin(th), vy: m.vy + v * Math.cos(th), ang: th + Math.PI / 2, landed: null, cfg: CFG.TUG });
   f.fuel[0] = 0.6; f.craft.length = 0;
   const used0 = f.fuel[0];
-  for (let n = 0; n < 60 * 120 && (used0 - f.fuel[0]) * ARES.tanks[0].dv < b.dv; n++) {
+  for (let n = 0; n < 60 * 120 && tugSpent(f.fuel[0]) - tugSpent(used0) < b.dv; n++) {
     const mm = f.system.at(f.t).body('mars'); ship.ang = Math.atan2(ship.vy - mm.vy, ship.vx - mm.vx);
     update(f, { left: false, right: false, thrust: true }, DT);
   }

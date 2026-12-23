@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { createSystem } from '../src/engine/system.js';
 import { atmosphere, density, airAt, rk4, groundContact, DRAG } from '../src/engine/physics.js';
 import { predict } from '../src/engine/predict.js';
+import { engine } from '../src/engine/flight.js';
+import { SATURN_V } from '../src/vehicles/saturn-v.js';
+import { ARES } from '../src/vehicles/ares.js';
 
 const R = 1000, MU = 9.81 * R * R;
 const planet = (withAir = false) => createSystem({
@@ -88,4 +91,19 @@ test('a moon moves on its orbit and has a sphere of influence', () => {
   assert.ok(m.soi > 100 && m.soi < 5000);
   assert.equal(sys.near(5000, m.soi / 2), m);
   assert.equal(sys.near(0, 2000), sys.primary);
+});
+
+test('the push grows as a tank empties, and a full tank gives the speed it says', () => {
+  for (const T of [...SATURN_V.tanks, ...ARES.tanks]) {
+    assert.ok(Math.abs(engine(T, 1).push - T.thrust) < 1e-9, T.name + ' starts at its stated push');
+    assert.ok(Math.abs(engine(T, 0).push - T.thrust * (T.ratio || 1)) < 1e-9, T.name + ' ends as much stronger as the craft is lighter');
+    let fuel = 1, speed = 0, last = 0;
+    const h = 1 / 1000;
+    while (fuel > 0) {
+      const e = engine(T, fuel);
+      assert.ok(e.push >= last - 1e-9, T.name + ' never weakens');
+      last = e.push; speed += e.push * h; fuel -= e.flow * h;
+    }
+    assert.ok(Math.abs(speed - T.dv) < 0.1, T.name + ' gave ' + speed.toFixed(2) + ' of ' + T.dv);
+  }
 });

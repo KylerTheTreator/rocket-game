@@ -49,10 +49,9 @@ export function heatFlux(atm, rho, v, nose = 1) {
 // The skin temperature (K) after `seconds` under a flux, from temperature T.
 // skin is how much heat it takes to warm it (J/m^2/K). It heads for the
 // temperature at which it glows away as much as it takes in, the slower the thicker the skin.
-const WARM_MAX = 350;             // K/s: the most it can change, so there is time to see it and act
 export function skinTemperature(T, flux, seconds, skin = 3000) {
   const settle = Math.pow(flux / RADIATE + COLD ** 4, 0.25);
-  const rate = RADIATE * (settle ** 4 - T ** 4) / skin, step = rate / (1 + Math.abs(rate) / WARM_MAX) * seconds;
+  const rate = RADIATE * (settle ** 4 - T ** 4) / skin, step = rate * seconds;
   return step > 0 ? Math.min(settle, T + step) : Math.max(settle, T + step);
 }
 

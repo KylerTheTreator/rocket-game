@@ -31,10 +31,11 @@ const TUG_CM_LEN = TUG_LEN + CM_LEN;
 export const CFG = { STACK: 0, TUG: 1, ENTRY: 2, LANDER: 3, ASCENT: 4, CM: 5, STATION: 6 };
 
 export const ARES = {
+  // ratio: see vehicles/saturn-v.js. The descent engine is throttled down as it lightens, so its push stays the same.
   tanks: [
-    { name: 'Tug', thrust: 3, dv: 110 },
+    { name: 'Tug', thrust: 3, dv: 110, ratio: 2 },
     { name: 'Descent engine', thrust: 7, dv: 45 },
-    { name: 'Ascent engine', thrust: 7, dv: 120 },
+    { name: 'Ascent engine', thrust: 7, dv: 120, ratio: 2.7 },
   ],
   configs: [
     { id: 'stack', len: STACK_LEN, halfWidth: 4, tank: 0, flame: 5, heating: BARE_HEATING, action: 'Undock lander' },

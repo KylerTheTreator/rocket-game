@@ -26,10 +26,8 @@ const DEBRIS_BREAK_SPEED = 8;   // m/s: dropped parts hitting the ground faster 
 const MAX_DEBRIS = 8;
 // Heating (heatFlux and skinTemperature in physics.js): heatH is how far a craft's skin has warmed
 // from cold to the temperature that destroys it, 0..1. The ship, other craft and dropped parts alike.
-const CLIMB_SPARED = 8;         // m/s: climbing this fast or faster, a craft does not heat. The air here reaches far higher
-                                // than real for the size of the planet, and would cook every launch.
 // The air itself lights up, the fireball, only under far more heat than a glowing skin needs: from FIRE_FLUX0, full at FIRE_FLUX1 (W/m^2).
-const FIRE_FLUX0 = 2.3e5, FIRE_FLUX1 = 2.9e6;
+const FIRE_FLUX0 = 5e5, FIRE_FLUX1 = 3e6;
 const EMBERS = { carry: 0.35, spread: 30 };   // the share of the craft's speed embers keep, and their spread (m/s)
 
 export function createFlight(level) {
@@ -128,6 +126,17 @@ function leaveStand(sys, ship, half) {
   if (up > STAND_CLEAR || Math.abs(side) > STAND_CLEAR) ship.stand = 0;
 }
 
+// An engine pushes with a steady force and burns fuel at a steady rate, so the push (m/s^2) grows as
+// the craft gets lighter: the rocket equation. T.thrust is the push with a full tank, T.ratio the craft's
+// weight with this tank full over its weight with it empty, T.dv the speed (m/s) a full tank gives. Without a
+// ratio the push stays the same: an engine throttled down as it lightens, as a lander's is.
+// Returns the push and the share of the tank burned per second.
+export function engine(T, fuel) {
+  if (!T.ratio) return { push: T.thrust, flow: T.thrust / T.dv };
+  const share = 1 - 1 / T.ratio;   // the fuel's share of the full weight
+  return { push: T.thrust / (1 - (1 - fuel) * share), flow: T.thrust * Math.log(T.ratio) / (T.dv * share) };
+}
+
 export const findCraft = (f, id) => f.craft.find(c => c.id === id);
 export function removeCraft(f, c) { f.craft = f.craft.filter(o => o !== c); }
 
@@ -194,8 +203,9 @@ export function update(f, input, dt) {
       let tx = 0, ty = 0;
       if (f.burning) {
         const T = f.vehicle.tanks[tank];
-        tx = T.thrust * Math.cos(ship.ang); ty = T.thrust * Math.sin(ship.ang);
-        if (!f.rules.unlimitedFuel) f.fuel[tank] -= T.thrust * h / T.dv;
+        const e = engine(T, f.fuel[tank]);
+        tx = e.push * Math.cos(ship.ang); ty = e.push * Math.sin(ship.ang);
+        if (!f.rules.unlimitedFuel) f.fuel[tank] -= e.flow * h;
         if (f.fuel[tank] <= 0) { f.fuel[tank] = 0; f.burning = false; }
       }
       rk4(sys, ship, h, tx, ty, f.t, shipDrag(f), half);
@@ -301,8 +311,7 @@ function heatUp(sys, o, half, heating, seconds) {
   const vx = o.vx - (b ? b.vx : 0), vy = o.vy - (b ? b.vy : 0), v = Math.hypot(vx, vy);
   let flux = 0, fire = 0;
   if (b) {
-    const vr = (vx * (o.x - b.x) + vy * (o.y - b.y)) / air.r;   // m/s away from the body
-    const open = heatFlux(b.atmosphere, rho, v) * clamp01(1 - vr / CLIMB_SPARED);
+    const open = heatFlux(b.atmosphere, rho, v);
     flux = open / Math.sqrt(heating.nose);
     fire = open > 0 ? clamp01(Math.log(open / FIRE_FLUX0) / Math.log(FIRE_FLUX1 / FIRE_FLUX0)) : 0;
   }

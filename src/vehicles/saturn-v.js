@@ -1,7 +1,10 @@
 // The Saturn V stack and the Apollo spacecraft it carries.
 //
 // A vehicle is plain data:
-//   tanks        each tank's engine acceleration (m/s^2) and the total speed change it holds (m/s)
+//   tanks        thrust: the engine's push with a full tank (m/s^2)
+//                dv: the speed change a full tank gives (m/s)
+//                ratio: the craft's weight with this tank full over its weight with it empty. The push grows by this
+//                much as the tank empties (engine() in engine/flight.js). Left out: the push stays the same
 //   configs      what the player is flying at each step, in order. Each one has:
 //                  len, halfWidth   size in metres (the wind is fitted to it)
 //                  tank, flame      which tank feeds the engine (-1: none) and the flame's width
@@ -23,23 +26,28 @@ export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 
 // Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
 // less) and limit the skin temperature (K) that destroys it. Bare craft are steel and titanium, which
-// go soft at about this temperature: they can skim thin air, no more. A heat shield chars and carries the heat away, so it stands far more.
+// go soft at about this temperature: they can skim thin air, no more. A heat shield chars and carries the heat away, so it stands far more:
+// Apollo's reached about 3,000 K coming home from the Moon.
 // skin is how much heat it takes to warm the outside (J/m^2/K): thick metal warms slowly, the face of a shield at once.
-export const BARE_HEATING = { nose: 1, limit: 1250, skin: 3000 };
-export const SHIELD_HEATING = { nose: 4.7, limit: 2700, skin: 500 };
+export const BARE_HEATING = { nose: 1, limit: 1350, skin: 3000 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 3200, skin: 500 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };
 
 const stage = { heating: BARE_HEATING };
 export const SATURN_V = {
+  // Stages 2 and 3 have the real Saturn V's starting push and weight ratio. Stage 1 is gentler than the real one,
+  // which lifted off at 1.17 times its weight with a ratio of 3.4: a tank here gives so little speed (the worlds are
+  // small) that it would be gone in seconds. It lifts off at 1.07 times its weight and ends at 2.6. The burns take
+  // about 10, 6 and 6 s. A stage that pushes less than 9.81 cannot leave the ground until it has burned off some fuel.
   tanks: [
-    { name: 'Stage 1', thrust: 16, dv: 100 },
-    { name: 'Stage 2', thrust: 14, dv: 75 },
-    { name: 'Stage 3', thrust: 10, dv: 75 },
-    { name: 'Service module', thrust: 6, dv: 34 },
-    { name: 'Lander descent', thrust: 5, dv: 48 },
-    { name: 'Lander ascent', thrust: 5, dv: 50 },
+    { name: 'Stage 1', thrust: 10.5, dv: 150, ratio: 2.4 },
+    { name: 'Stage 2', thrust: 7.7, dv: 75, ratio: 3 },
+    { name: 'Stage 3', thrust: 6.2, dv: 56, ratio: 2.7 },
+    { name: 'Service module', thrust: 6, dv: 34, ratio: 1.6 },
+    { name: 'Lander descent', thrust: 5, dv: 48 },   // throttled down as it lightens, like the real one
+    { name: 'Lander ascent', thrust: 5, dv: 50, ratio: 2 },
   ],
   configs: [
     { ...stage, id: 'stack', len: 52, halfWidth: 4.5, tank: 0, flame: 8, action: 'Drop stage 1' },

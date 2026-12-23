@@ -104,8 +104,12 @@ test('stages can be dropped on the pad too: the rest stands on them, and flies f
   assert.equal(f.ship.cfg, CFG.CSM_LM, 'but the lander rides upside down on the nose: not on the ground');
   const g = createFlight(apollo);
   g.level.stage(g);
-  for (let i = 0; i < 180; i++) update(g, { ...idle, thrust: true }, DT);
-  assert.equal(g.ship.stand, 0, 'stage 2 flies off, clear of stage 1');
+  const burn = seconds => { for (let i = 0; i < seconds * 60; i++) update(g, { ...idle, thrust: true }, DT); };
+  burn(1);
+  assert.ok(g.ship.landed && g.ship.stand > 0, 'full, stage 2 is too heavy for its engine and stays put');
+  burn(4);
+  assert.equal(g.ship.stand, 0, 'lighter after burning some fuel, it flies off, clear of stage 1');
+  assert.equal(g.ship.dead, null);
   assert.equal(g.ship.landed, null);
 });
 
