@@ -39,10 +39,10 @@ test('drag slows a craft moving through air', () => {
   assert.ok(s.vx < 99);
 });
 
-test('every craft falls steadily at 17 m/s near Earth\'s ground', () => {
+test('every craft falls steadily at 12 m/s near Earth\'s ground', () => {
   const sys = planet(true), v = 17, s = { x: 0, y: R + 2, vx: 0, vy: -v }, h = 1 / 120;
   for (let t = 0; t < 20; t += h) { rk4(sys, s, h, 0, 0, t, DRAG, 0); s.y = R; s.x = 0; }
-  assert.ok(Math.abs(-s.vy - 17) < 0.1, 'falls at ' + -s.vy);
+  assert.ok(Math.abs(-s.vy - 12) < 0.1, 'falls at ' + -s.vy);
 });
 
 test('ground contact stops a craft and reports how fast it hit', () => {

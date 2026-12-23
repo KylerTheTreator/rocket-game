@@ -27,10 +27,10 @@ export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 // Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
 // less) and limit the skin temperature (K) that destroys it. Bare craft are steel and titanium, which
 // go soft at about this temperature: they can skim thin air, no more. A heat shield chars and carries the heat away, so it stands far more:
-// Apollo's reached about 3,000 K coming home from the Moon.
+// Apollo's reached about 3,000 K coming home from the Moon.  Here its margin over bare metal is halved, for play.
 // skin is how much heat it takes to warm the outside (J/m^2/K): thick metal warms slowly, the face of a shield at once.
 export const BARE_HEATING = { nose: 1, limit: 1350, skin: 3000 };
-export const SHIELD_HEATING = { nose: 4.7, limit: 3200, skin: 500 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 2275, skin: 500 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };

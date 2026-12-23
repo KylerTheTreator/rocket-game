@@ -8,7 +8,7 @@ export const G0 = 9.81;   // m/s^2: Earth's surface gravity
 // for every craft, ship, other craft and dropped part alike (the player's choice: one number to
 // tune); only an open parachute has its own, larger one. Set by the speed at which a craft falls
 // steadily near Earth's ground: drag then equals its weight.
-const FALL_SPEED = 17;    // m/s
+const FALL_SPEED = 12;    // m/s
 export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
 
 // An atmosphere: how high it reaches, the height over which density falls by a factor e, and
@@ -36,7 +36,7 @@ const HEAT_K = 1.74e-4, REAL_SPEED = 80;
 // kg/m^3, the air at Earth's ground as the heating sees it. Really it is 1.225. But a craft crosses these small worlds'
 // air in a far shorter distance, so here it has to brake far harder for the heat it takes. This lower
 // value makes up for that, so that skimming the air to lose speed (aerobraking) works, as it does in reality.
-const SEA_LEVEL = 0.1;
+const SEA_LEVEL = 0.025;
 const RADIATE = 0.85 * 5.67e-8;   // W/m^2/K^4: hot skin sheds heat by glowing, this times its temperature^4
 export const COLD = 290;          // K: a craft that is not being heated
 // The rule is for speeds far above sound. Slower than sound there is no shock wave and no such heat; in between
