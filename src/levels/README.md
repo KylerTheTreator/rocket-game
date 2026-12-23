@@ -59,11 +59,10 @@ satellite; list the parent first), `minPx` (draw as a dot with a label when the 
 tinier than this on screen), and `atmosphere({ surface })` (ground density as a fraction of
 Earth's, for thin air). A system takes `maxRingPx` (stop drawing an orbit ring that is
 too large to look like a circle) and `indirect` (near a body, cancel the pulls its fixed track ignores, so
-only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). An atmosphere's `heat` says how
-hot that air is (`scale`), at which speeds heating and fire begin and reach full strength (`v0`, `v1`), at which
-density the fire and the wind show (`rhoGlow`, `rhoWind`) and how embers fly; left out, it is Earth's. A
-vehicle's `heating` (`q`, `glow`, `rate`) then says how much of that each configuration takes, and
-`debrisHeating` does the same for dropped parts. Everything heats: the ship, `f.craft` and `f.debris`. See `src/worlds/solar-system.js` and
+only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). Heating follows the real rule (`heatFlux`, `skinTemperature` in
+`src/engine/physics.js`); an atmosphere may set `sound`, the speed in m/s below which nothing heats. A
+vehicle's `heating` (`nose`: how blunt, `limit`: the temperature in K that destroys it) is set per configuration, and
+`debrisHeating` for dropped parts. Everything heats: the ship, `f.craft` and `f.debris`. See `src/worlds/solar-system.js` and
 `src/levels/mars/mars.js` for all of it in use.
 
 ## Flight state the hooks can use

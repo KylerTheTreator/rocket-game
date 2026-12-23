@@ -1,7 +1,7 @@
 // The heads-up display: a small panel with speed, altitude and whatever matters right now, the
 // goal and how the flight is going, and messages across the middle of the screen.
 import { ctx, W, H } from './view.js';
-import { shipConfig, shipHalf } from '../engine/flight.js';
+import { shipConfig, shipHalf, temperature } from '../engine/flight.js';
 
 const FONT = 'system-ui, sans-serif';
 
@@ -67,7 +67,7 @@ export function drawHud(f, topBox) {
   stat('Altitude', f.level.kilometres ? distance(alt) : Math.round(alt) + ' m', false);
   for (const [name, value] of extra) stat(name, value, false);
   if (showFuel) gauge(f.vehicle.tanks[tank].name + ' fuel', f.fuel[tank], f.fuel[tank] > 0.25 ? '#8df0a8' : '#ff8f8f');
-  if (showHeat) gauge('Heat', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166', ship.heatH > 0.6);
+  if (showHeat) gauge('Heat  ' + Math.round((temperature(ship.heatH, shipConfig(f).heating) - 273) / 10) * 10 + ' °C', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166', ship.heatH > 0.6);
   ctx.textAlign = 'left';
 
   // Goal and flight status

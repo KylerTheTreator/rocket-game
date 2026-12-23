@@ -197,9 +197,9 @@ function descend(fly) {
 }
 
 test('the way down: heat shield, parachute, drop the shield, brake, land', () => {
-  let chute = false, shield = false, glow = 0;
+  let chute = false, shield = false, hot = 0;
   const f = descend(f => {
-    glow = Math.max(glow, f.heat);
+    hot = Math.max(hot, f.temp); assert.ok(f.heat < 0.3, 'no big fireball at Mars');
     if (!chute && speed(f) < 55 && altitude(f) < 150) { openChute(f); chute = f.ship.chute === 1; }
     if (chute && !shield && altitude(f) < 60) { mars.stage(f); shield = true; }
     if (shield) {
@@ -212,7 +212,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   assert.ok(f.m.marsLanded && f.m.flagAt !== undefined, 'the flag goes up');
   assert.equal(f.done, false, 'the trip is not over until you are home');
   assert.equal(f.ship.cfg, CFG.LANDER);
-  assert.ok(glow > 0.5, 'the entry glows: ' + glow);
+  assert.ok(hot > 700, 'the heat shield gets hot enough to glow: ' + hot);
   assert.ok(f.fuel[1] > 0.1, 'fuel left');
 });
 
@@ -375,12 +375,7 @@ test('the flames, wind and chute follow the craft\'s motion through Mars\'s air,
   update(f, IDLE, DT);
   assert.ok(Math.abs(f.air.vx) < 1 && Math.abs(f.air.vy + 35) < 2, 'through the air: ' + f.air.vx + ', ' + f.air.vy);
   assert.ok(Math.hypot(f.air.bx, f.air.by) > 40, 'the air itself moves with Mars');
-  assert.ok(f.heat > 0, 'and it glows');
-  // The embers are left in the air, so they drift with Mars rather than fly off at 338 m/s.
-  for (let i = 0; i < 30; i++) update(f, IDLE, DT);
-  const sparks = f.particles.filter(p => p.spark);
-  assert.ok(sparks.length > 0);
-  for (const p of sparks) assert.ok(Math.hypot(p.vx - m.vx, p.vy - m.vy) < 80, 'ember speed in the air');
+  assert.ok(f.wind > 0, 'and there is wind');
 });
 
 // ---------- the station, the way up, the way home ----------
@@ -604,17 +599,4 @@ test('the station is scenery: no focus stop, no marker', () => {
   for (let i = 0; i < f.system.bodies.length + 2; i++) { nextFocus(f); ids.push(f.cam.focus); }
   assert.ok(!ids.includes('station'));
   assert.equal(f.craft.find(c => c.id === 'station').marker, false);
-});
-
-test('Mars embers are thrown back fast and in the right direction', () => {
-  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
-  Object.assign(f.ship, { cfg: CFG.ENTRY, x: m.x, y: m.y + MARS_R + 150, vx: m.vx + 30, vy: m.vy - 20, ang: Math.PI / 2, landed: null });
-  for (let i = 0; i < 40; i++) update(f, IDLE, DT);
-  const sparks = f.particles.filter(p => p.spark);
-  assert.ok(sparks.length > 5);
-  const vx = f.ship.vx - m.vx, vy = f.ship.vy - m.vy, v = Math.hypot(vx, vy);
-  for (const p of sparks) {
-    const along = ((p.vx - f.ship.vx) * vx + (p.vy - f.ship.vy) * vy) / v;
-    assert.ok(along < -0.7 * v, 'every ember streams back from the craft: ' + (along / v).toFixed(2));
-  }
 });

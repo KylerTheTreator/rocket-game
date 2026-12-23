@@ -29,11 +29,7 @@ export const MARS_R = 0.532 * EARTH_R;
 export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.71 m/s^2
 export const MARS_AIR = 300;                        // height of Mars's thin atmosphere
 export const MARS_AIR_DENSITY = 0.016;              // at the ground, compared with Earth's
-// A craft in low orbit round Mars moves at 36 m/s (Earth: 81), in air a sixtieth as thick, so by
-// density * v^3 alone nothing would ever get warm there. The scale makes up for it: coming in at
-// orbital speed without a heat shield burns a craft up, as at Earth, and the fire starts at the
-// speeds an entry has here. Embers: the craft is slower, so they are thrown back harder to look right.
-const MARS_HEAT = { scale: 1000, v0: 25, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, sparkCarry: 0.05, sparkScatter: 0.12, sparkSpread: 2 };
+const MARS_SOUND = 17.5;                            // m/s: sound is 0.7 times as fast in Mars's air as in Earth's
 
 // Mars is this far ahead of Earth (round the Sun) at the start, unless the level says otherwise.
 const DEFAULT_LEAD = 52 * Math.PI / 180;
@@ -65,7 +61,7 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const mars = {
     id: 'mars', name: 'Mars', groundName: 'Mars',
     radius: MARS_R, mu: MARS_MU, safeLanding: 6,
-    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR / 5, surface: MARS_AIR_DENSITY, heat: MARS_HEAT, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
+    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR / 5, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
     orbit: { distance: MARS_ORBIT, phase: marsLead },
     minPx: 3.5, dot: '#e0663a',
     art: { draw: drawMars },

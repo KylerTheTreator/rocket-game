@@ -21,7 +21,7 @@ for (const level of LEVELS) {
     v.configs.forEach((c, i) => {
       for (const key of ['len', 'halfWidth', 'flame']) assert.equal(typeof c[key], 'number', `config ${i} ${key}`);
       assert.ok(c.tank >= -1 && c.tank < v.tanks.length, `config ${i} tank`);
-      assert.equal(typeof c.heating.rate, 'number', `config ${i} heating`);
+      for (const key of ['nose', 'limit']) assert.equal(typeof c.heating[key], 'number', `config ${i} heating ${key}`);
       assert.equal(typeof c.action, 'string', `config ${i} action`);
     });
     const sys = level.world();

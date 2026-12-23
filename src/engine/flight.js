@@ -3,7 +3,7 @@
 // The engine knows about craft, bodies, fuel, air, heat and ground, and nothing about any
 // particular mission. A level (see levels/README.md) supplies the world, the vehicle, where
 // the flight starts, and hooks for its own rules, goals, cutscenes and extra drawing.
-import { DRAG, rk4, groundContact, airAt, dynamicTime } from './physics.js';
+import { DRAG, COLD, heatFlux, skinTemperature, rk4, groundContact, airAt, dynamicTime } from './physics.js';
 import { predict } from './predict.js';
 import { railsOrbit, coast } from './rails.js';
 import { createCamera, updateCamera } from './camera.js';
@@ -24,12 +24,13 @@ const WARP_PER_APPROACH = 1.8;     // and no faster than this times (distance to
                                    // a frame then covers under 3% of the way, so a flyby can be watched
 const DEBRIS_BREAK_SPEED = 8;   // m/s: dropped parts hitting the ground faster are destroyed
 const MAX_DEBRIS = 8;
-// Heating goes with density * v^3, above a speed set by the air (atmosphere().heat in physics.js).
-// It builds up, and too much destroys the craft: the ship, other craft and dropped parts alike.
-const HEAT_Q0 = 35000;          // heating below this does no harm
-const HEAT_COOL = 0.3;          // cooling per second
-const HEAT_FILL_MAX = 0.8;      // of the bar per second: it never fills faster, so there is time (over a second) to see it and act
-const CLIMB_SPARED = 8;         // m/s: climbing this fast or faster, a craft does not heat or glow
+// Heating (heatFlux and skinTemperature in physics.js): heatH is how far a craft's skin has warmed
+// from cold to the temperature that destroys it, 0..1. The ship, other craft and dropped parts alike.
+const CLIMB_SPARED = 8;         // m/s: climbing this fast or faster, a craft does not heat. The air here reaches far higher
+                                // than real for the size of the planet, and would cook every launch.
+// The air itself lights up, the fireball, only under far more heat than a glowing skin needs: from FIRE_FLUX0, full at FIRE_FLUX1 (W/m^2).
+const FIRE_FLUX0 = 8e5, FIRE_FLUX1 = 1e7;
+const EMBERS = { carry: 0.35, spread: 30 };   // the share of the craft's speed embers keep, and their spread (m/s)
 
 export function createFlight(level) {
   const f = {
@@ -48,7 +49,8 @@ export function createFlight(level) {
     debris: [],                   // dropped stages and anything left behind
     particles: [],
     pred: null,                   // the ship's predicted path (predict.js)
-    heat: 0, wind: 0,             // how strongly to draw the reentry glow and the wind, 0..1
+    heat: 0, wind: 0,             // how strongly to draw the reentry fireball and the wind, 0..1
+    temp: COLD,                   // the ship's skin temperature (K): it glows when hot
     air: { vx: 0, vy: 0, bx: 0, by: 0 },   // the craft's velocity through the air, and the air's own (its body's) velocity:
                                   // the flames, wind, chute and embers all follow these, not the craft's velocity in space
     burning: false, hasThrusted: false, done: false,
@@ -60,6 +62,8 @@ export function createFlight(level) {
   return f;
 }
 
+// The skin temperature (K) of a craft whose heating is `heating` and whose bar stands at heatH.
+export const temperature = (heatH, heating) => COLD + (heatH || 0) * (heating.limit - COLD);
 export const shipConfig = f => f.vehicle.configs[f.ship.cfg];
 export const shipHalf = f => shipConfig(f).len / 2;
 // Drag strength of the ship as it is now: every craft's is the same, until a parachute opens.
@@ -228,24 +232,14 @@ export function update(f, input, dt) {
     heatOthers(f, total);
     level.update?.(f, dt);
   } else {
-    f.heat = 0; f.wind = 0;
+    f.heat = 0; f.wind = 0; f.temp = COLD;
     heatOthers(f, total);
     f.air.vx = ship.vx; f.air.vy = ship.vy; f.air.bx = 0; f.air.by = 0;
   }
 
-  // Sparks shed from the plasma are left behind in the (still) air.
-  if (f.heat > 0) {
-    const spawn = f.heat * 110 * dt;
-    const air = airAt(sys, ship.x, ship.y, shipHalf(f)).body?.atmosphere.heat, speed = Math.hypot(f.air.vx, f.air.vy);
-    const carry = air?.sparkCarry ?? 0, scatter = air ? air.sparkScatter * speed + air.sparkSpread : 0;
-    let count = Math.floor(spawn) + (Math.random() < spawn % 1 ? 1 : 0);
-    while (count-- > 0 && f.particles.length < 400) {
-      const life = 0.5 + 0.9 * Math.random(), sp = 2 * shipHalf(f) * 0.8;
-      f.particles.push({ spark: true, x: ship.x + (Math.random() - 0.5) * sp, y: ship.y + (Math.random() - 0.5) * sp,
-                         vx: f.air.bx + f.air.vx * carry + (Math.random() - 0.5) * scatter, vy: f.air.by + f.air.vy * carry + (Math.random() - 0.5) * scatter,
-                         life, max: life, size: 2 + 3 * Math.random() });
-    }
-  }
+  if (!ship.dead) shedEmbers(f, ship, half, f.heat, f.air.vx, f.air.vy, dt);
+  for (const o of f.craft) shedEmbers(f, o, o.half, o.fire, o.airVx, o.airVy, dt);
+  for (const o of f.debris) if (!o.fixed) shedEmbers(f, o, o.half, o.fire, o.airVx, o.airVy, dt);
   const ps = f.particles;
   for (let i = ps.length - 1; i >= 0; i--) {
     const p = ps[i];
@@ -290,24 +284,23 @@ function inAir(sys, ship, half) {
   return sys.bodies.some(b => b.atmosphere && Math.hypot(ship.x - b.x, ship.y - b.y) - b.radius - half < b.atmosphere.height);
 }
 
-// The air on o (the ship, another craft or a dropped part) over this many seconds. Its heat,
-// o.heatH, builds up or cools; 1 destroys it. Returns the air it is in, its velocity through that
-// air (vx, vy, v), and how strongly to draw the fire, 0..1. Heating and fire come in together,
-// with speed, so nothing burns without showing it, and slow or climbing craft never burn.
+// The air on o (the ship, another craft or a dropped part) over this many seconds: warms or cools
+// it (o.heatH; 1 destroys it). Returns the air it is in, its velocity through that air (vx, vy, v), its
+// skin's temperature (K), and how strongly to draw the fireball and the wind, 0..1.
 function heatUp(sys, o, half, heating, seconds) {
   const air = airAt(sys, o.x, o.y, half), b = air.body, rho = air.rho;
   const vx = o.vx - (b ? b.vx : 0), vy = o.vy - (b ? b.vy : 0), v = Math.hypot(vx, vy);
-  let q = 0, fire = 0;
+  let flux = 0, fire = 0;
   if (b) {
-    // Climbing fast (vr, m/s away from the body) into thinner air spares the craft: a lift-off is no reentry.
-    const heat = b.atmosphere.heat, vr = (vx * (o.x - b.x) + vy * (o.y - b.y)) / air.r;
-    const fast = clamp01((v - heat.v0) / (heat.v1 - heat.v0)) * clamp01(1 - vr / CLIMB_SPARED);
-    q = rho * v * v * v * heat.scale * fast * heating.q;
-    fire = Math.max(clamp01((q * heating.glow - HEAT_Q0) / 165000), fast * clamp01(rho / heat.rhoGlow));
+    const vr = (vx * (o.x - b.x) + vy * (o.y - b.y)) / air.r;   // m/s away from the body
+    const open = heatFlux(b.atmosphere, rho, v) * clamp01(1 - vr / CLIMB_SPARED);
+    flux = open / Math.sqrt(heating.nose);
+    fire = open > 0 ? clamp01(Math.log(open / FIRE_FLUX0) / Math.log(FIRE_FLUX1 / FIRE_FLUX0)) : 0;
   }
-  const had = o.heatH || 0, gain = Math.max(0, q - HEAT_Q0) * heating.rate;
-  o.heatH = clamp01(had + (gain / (1 + gain / HEAT_FILL_MAX) - HEAT_COOL * had) * seconds);
-  return { b, rho, vx, vy, v, fire };
+  const T = skinTemperature(temperature(o.heatH, heating), flux, seconds);
+  o.heatH = clamp01((T - COLD) / (heating.limit - COLD));
+  const wind = 0.7 * clamp01(Math.sqrt(rho) / 0.17) * clamp01((v - 12) / 45) * (1 - fire);
+  return { b, vx, vy, v, fire, wind, temp: T };
 }
 
 // The ship in the air: heat, the glow and the wind, and the parachute tearing off if opened too fast.
@@ -315,9 +308,23 @@ function flyThroughAir(f, half, total) {
   const ship = f.ship, cfg = shipConfig(f), air = heatUp(f.system, ship, half, cfg.heating, total), { b, v } = air;
   f.air.vx = air.vx; f.air.vy = air.vy; f.air.bx = b ? b.vx : 0; f.air.by = b ? b.vy : 0;
   f.heat = air.fire;
-  f.wind = b ? 0.7 * clamp01(air.rho / b.atmosphere.heat.rhoWind) * clamp01((v - 12) / 45) * (1 - f.heat) : 0;
+  f.temp = air.temp;
+  f.wind = air.wind;
   if (ship.heatH >= 1) die(f, 'Burned up in the atmosphere', true);
   if (cfg.chute && ship.chute === 1 && v > cfg.chute.maxSpeed) { ship.chute = 2; flash(f, 'Too fast: the parachute ripped off.'); }
+}
+
+// Sparks shed from a fireball are left behind in the (still) air.
+function shedEmbers(f, o, half, fire, avx, avy, dt) {
+  if (!(fire > 0)) return;
+  const spawn = fire * 110 * dt, bx = o.vx - avx, by = o.vy - avy, sp = 2 * half * 0.8;
+  let count = Math.floor(spawn) + (Math.random() < spawn % 1 ? 1 : 0);
+  while (count-- > 0 && f.particles.length < 400) {
+    const life = 0.5 + 0.9 * Math.random();
+    f.particles.push({ spark: true, x: o.x + (Math.random() - 0.5) * sp, y: o.y + (Math.random() - 0.5) * sp,
+                       vx: bx + avx * EMBERS.carry + (Math.random() - 0.5) * EMBERS.spread, vy: by + avy * EMBERS.carry + (Math.random() - 0.5) * EMBERS.spread,
+                       life, max: life, size: 2 + 3 * Math.random() });
+  }
 }
 
 // The other craft and the dropped parts heat up too. A part that burns up is gone; a craft is
@@ -326,7 +333,7 @@ function heatOthers(f, total) {
   const safe = f.rules.indestructible;
   const burn = (o, heating) => {
     const air = heatUp(f.system, o, o.half, heating, total);
-    o.fire = air.fire; o.airVx = air.vx; o.airVy = air.vy;   // for drawing (render/effects.js)
+    o.fire = air.fire; o.wind = air.wind; o.temp = air.temp; o.airVx = air.vx; o.airVy = air.vy;   // for drawing (render/effects.js)
     if (o.heatH < 1 || safe) return false;
     burst(f, o, 40);
     return true;

@@ -5,7 +5,7 @@
 //   configs      what the player is flying at each step, in order. Each one has:
 //                  len, halfWidth   size in metres (the wind is fitted to it)
 //                  tank, flame      which tank feeds the engine (-1: none) and the flame's width
-//                  heating          how it heats in the air: { q, glow, rate } (see BARE_HEATING below)
+//                  heating          how it heats in the air: { nose, limit } (see BARE_HEATING below)
 //                  action           the label of the Stage button, '' when it does nothing
 //                  footHalf         landers: half the width of the feet
 //                  chute            with a parachute: { maxSpeed, drag }
@@ -21,11 +21,11 @@ import { partS1, partS2, partS3, partSM, partCM, partLMD, partLMA } from './satu
 // maxSpeed. (Without one every craft has the same drag: DRAG in engine/physics.js.)
 export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 
-// Heating: q scales how much heat reaches the craft, rate how fast the heat bar fills from it, and
-// glow the fire that is drawn. Bare craft burn up in seconds at orbital speed. A heat shield takes
-// far more. How hot a planet's air is belongs to its atmosphere (engine/physics.js).
-export const BARE_HEATING = { q: 1, glow: 1, rate: 1 / 60000 };
-export const SHIELD_HEATING = { q: 1, glow: 1, rate: 1 / 2500000 };
+// Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
+// less) and limit the skin temperature (K) that destroys it. Bare craft are aluminium, which melts
+// at 930 K. A heat shield chars and carries the heat away, so it stands far more.
+export const BARE_HEATING = { nose: 1, limit: 930 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 4200 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };

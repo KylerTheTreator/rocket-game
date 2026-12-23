@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFlight, update, addDebris } from '../src/engine/flight.js';
 import { apollo, sandbox } from '../src/levels/apollo/apollo.js';
+import { heatFlux, skinTemperature, COLD } from '../src/engine/physics.js';
 import { mars, marsLanding, solarSandbox } from '../src/levels/mars/mars.js';
 import { CFG } from '../src/vehicles/ares.js';
 import { CFG as SATURN } from '../src/vehicles/saturn-v.js';
@@ -19,46 +20,52 @@ function dive(f, o, planet, half, low, speed = 1) {
   Object.assign(o, { x: b.x, y: b.y + r, vx: b.vx + v * c, vy: b.vy - v * s, landed: null });
 }
 // Fly configuration cfg of a level through the air. Returns its flight, the peak of the heat bar and
-// of the fire, the heat gained while no fire showed, and
+// of the fire, and
 // how long it all took from the first heat.
 function enter(level, planet, cfg, low, speed) {
   const f = createFlight(level), ship = f.ship;
   f.craft = []; f.m.docked = false;
   ship.cfg = cfg; ship.ang = Math.PI;
   dive(f, ship, planet, level.vehicle.configs[cfg].len / 2, low, speed);
-  let peak = 0, fire = 0, unseen = 0, since = 0;
+  let peak = 0, fire = 0, since = 0;
   for (let i = 0; i < 60 * 90 && !ship.dead && !ship.landed; i++) {
-    const before = ship.heatH;
     step(f);
-    if (ship.heatH > before && f.heat < 0.02) unseen += ship.heatH - before;
     if (!since && ship.heatH > 0.05) since = f.t;
     peak = Math.max(peak, ship.heatH); fire = Math.max(fire, f.heat);
   }
-  return { f, peak, fire, unseen, took: f.t - since };
+  return { f, peak, fire, took: f.t - since };
 }
 
 test('no craft of any kind gets through at orbital speed without a heat shield, at Mars or at Earth', () => {
   const bare = [[mars, 'mars', [CFG.STACK, CFG.TUG, CFG.LANDER, CFG.ASCENT]], [mars, 'earth', [CFG.STACK, CFG.TUG, CFG.LANDER, CFG.ASCENT]],
                 [apollo, 'earth', [SATURN.STACK, SATURN.S2, SATURN.S3, SATURN.CSM_LM, SATURN.LM, SATURN.LM_ASCENT, SATURN.CSM]]];
   for (const [level, planet, cfgs] of bare) for (const cfg of cfgs) {
-    const { f, unseen, took } = enter(level, planet, cfg, 0.2);
+    const { f, took } = enter(level, planet, cfg, 0.2);
     assert.match(f.ship.dead ?? 'alive', /Burned up/, level.vehicle.configs[cfg].id + ' at ' + planet);
-    assert.ok(unseen < 0.05, 'and it is seen to burn');
-    assert.ok(took > 1.2 && took < 10, 'slowly enough to watch the bar fill: ' + took);
+    assert.ok(took > 1.2 && took < 14, 'slowly enough to watch the bar fill: ' + took);
   }
 });
 
-test('heat shields hold on a sensible path, and the heat bar shows it', () => {
+test('heat shields hold, and the heat bar shows it', () => {
   for (const [level, planet, cfg] of [[mars, 'mars', CFG.ENTRY], [mars, 'earth', CFG.CM], [apollo, 'earth', SATURN.CM]]) {
     const { f, peak, fire } = enter(level, planet, cfg, 0.2);
     assert.doesNotMatch(f.ship.dead ?? '', /Burned/);
-    assert.ok(peak > 0.1 && peak < 0.85, 'the bar rises, but does not fill: ' + peak);
-    assert.ok(fire > 0.5);
+    assert.ok(peak > 0.2 && peak < 0.9, 'the bar rises, but does not fill: ' + peak);
+    if (planet === 'earth') assert.ok(fire > 0.8, 'a fireball at Earth'); else assert.ok(fire < 0.3, 'only a glow at Mars: ' + fire);
   }
-  // Straight home from the Moon or from Mars is hotter, and still survivable.
-  const fast = enter(apollo, 'earth', SATURN.CM, 0.45, 1.38);
+  const fast = enter(apollo, 'earth', SATURN.CM, 0.45, 1.38);   // straight home from the Moon
   assert.doesNotMatch(fast.f.ship.dead ?? '', /Burned/);
-  assert.ok(fast.peak > 0.5, 'the bar passes the middle: ' + fast.peak);
+});
+
+test('the heating rule: real numbers, and nothing for a slow craft', () => {
+  const earth = createFlight(mars).system.body('earth').atmosphere, red = createFlight(mars).system.body('mars').atmosphere;
+  assert.equal(heatFlux(earth, 1, 25), 0, 'a steady fall near the ground');
+  assert.equal(heatFlux(red, 0.016, 15), 0, 'a slow craft low over Mars');
+  assert.ok(Math.abs(heatFlux(earth, 0.04, 80) / heatFlux(earth, 0.01, 80) - 2) < 1e-9, 'four times the air, twice the heat');
+  assert.ok(heatFlux(earth, 0.1, 80, 4) < heatFlux(earth, 0.1, 80, 1), 'blunt is cooler');
+  const settle = v => skinTemperature(COLD, heatFlux(red, 0.003, v), 1e5);
+  assert.ok(settle(36) > 1200 && settle(36) < 1700, 'low orbit speed at Mars: ' + settle(36));
+  assert.ok(Math.abs(skinTemperature(1500, 0, 1e6) - COLD) < 1, 'and it cools down again');
 });
 
 test('in the sandboxes the bar fills and nothing is destroyed', () => {
@@ -73,11 +80,11 @@ test('the tug left in orbit burns up too if its path goes into the air, and the 
   update(f, IDLE, DT); mars.stage(f);
   const tug = f.craft[0];
   dive(f, tug, 'mars', tug.half, 0.3);
-  let fire = 0;
-  for (let i = 0; i < 60 * 60 && !f.ship.dead; i++) { step(f); fire = Math.max(fire, tug.fire); }
+  let hot = 0;
+  for (let i = 0; i < 60 * 60 && !f.ship.dead; i++) { step(f); hot = Math.max(hot, tug.temp); }
   assert.match(f.ship.dead, /tug burned up/);
   assert.equal(f.craft.length, 0);
-  assert.ok(fire > 0.3, 'and it is drawn burning');
+  assert.ok(hot > 700, 'and it is drawn glowing');
 });
 
 test('dropped parts burn up on the way in, without ending the mission', () => {
