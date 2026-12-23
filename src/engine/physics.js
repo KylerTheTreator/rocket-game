@@ -11,19 +11,19 @@ export const G0 = 9.81;   // m/s^2: Earth's surface gravity
 const FALL_SPEED = 12;    // m/s
 export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
 
-// An atmosphere: how high it reaches, the height over which density falls by a factor e, and
-// how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
+// An atmosphere: how high it reaches, how deep the layer of full density at the ground is (cushion),
+// the height over which density falls by a factor e above that, and how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
 // is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
 // sound: the speed (m/s) from which a craft pushes a hot shock wave ahead of it (see heatFlux); 25 is Earth's.
-export function atmosphere({ height, scaleHeight, tint, rim, surface = 1, sound = 25 }) {
-  return { height, scaleHeight, tint, rim, surface, sound, top: Math.exp(-height / scaleHeight) };
+export function atmosphere({ height, scaleHeight, cushion = 0, tint, rim, surface = 1, sound = 25 }) {
+  return { height, scaleHeight, cushion, tint, rim, surface, sound, top: Math.exp(-(height - cushion) / scaleHeight) };
 }
 
-// Air density at height h, as a fraction of Earth's at the ground: atm.surface at the ground, an
+// Air density at height h, as a fraction of Earth's at the ground: atm.surface up through the cushion, an
 // exponential fall-off, and exactly 0 at the top of the atmosphere.
 export function density(atm, h) {
   if (h >= atm.height) return 0;
-  if (h < 0) h = 0;
+  h = Math.max(0, h - atm.cushion);
   return (Math.exp(-h / atm.scaleHeight) - atm.top) / (1 - atm.top) * atm.surface;
 }
 

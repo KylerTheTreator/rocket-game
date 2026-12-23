@@ -37,12 +37,11 @@ export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM
 
 const stage = { heating: BARE_HEATING };
 export const SATURN_V = {
-  // Stages 2 and 3 have the real Saturn V's starting push and weight ratio. Stage 1 is gentler than the real one,
-  // which lifted off at 1.17 times its weight with a ratio of 3.4: a tank here gives so little speed (the worlds are
-  // small) that it would be gone in seconds. It lifts off at 1.07 times its weight and ends at 2.6. The burns take
-  // about 10, 6 and 6 s. A stage that pushes less than 9.81 cannot leave the ground until it has burned off some fuel.
+  // Weight ratios and the upper stages' starting push are the real Saturn V's. Stage 1 lifts off at 1.07 times its
+  // weight (really 1.17) and needs a big tank to push through the thick air at the bottom. The burns take about 16,
+  // 6 and 6 s. A stage that pushes less than 9.81 cannot leave the ground until it has burned off some fuel.
   tanks: [
-    { name: 'Stage 1', thrust: 10.5, dv: 150, ratio: 2.4 },
+    { name: 'Stage 1', thrust: 10.5, dv: 300, ratio: 3.4 },
     { name: 'Stage 2', thrust: 7.7, dv: 75, ratio: 3 },
     { name: 'Stage 3', thrust: 6.2, dv: 56, ratio: 2.7 },
     { name: 'Service module', thrust: 6, dv: 34, ratio: 1.6 },

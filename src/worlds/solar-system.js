@@ -18,7 +18,7 @@ import { drawGlobe } from './earth-map.js';
 import { drawMoon, drawBoulders } from './moon-surface.js';
 import { drawSun } from './sun.js';
 import { drawMars } from './mars-surface.js';
-import { EARTH_R, EARTH_MU, EARTH_AIR, EARTH_AIR_SCALE, MOON_R, MOON_MU, MOON_DISTANCE, BOULDERS } from './earth-moon.js';
+import { EARTH_R, EARTH_MU, EARTH_AIR, EARTH_AIR_SCALE, EARTH_AIR_CUSHION, MOON_R, MOON_MU, MOON_DISTANCE, BOULDERS } from './earth-moon.js';
 
 export const EARTH_ORBIT = 100 * EARTH_R;
 export const SUN_R = EARTH_ORBIT / 22;                       // m
@@ -45,7 +45,7 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const earth = {
     id: 'earth', name: 'Earth', groundName: 'ground',
     radius: EARTH_R, mu: EARTH_MU, safeLanding: 8,
-    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
+    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, cushion: EARTH_AIR_CUSHION, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
     orbit: { distance: EARTH_ORBIT, phase: 0 },
     minPx: 3.5, dot: '#4aa3ff',
     art: { draw: (b, sx, sy, s) => drawGlobe(sx, sy, b.radius * s) },

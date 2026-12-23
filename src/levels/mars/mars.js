@@ -25,7 +25,7 @@ import { startSplashdown, updateSplashdown, drawSplashdown } from '../apollo/sce
 import { DOCK_SPEED, dockChance, slowNear } from '../docking.js';
 import { startDocking, updateDocking, drawDockingFlash } from './docking.js';
 
-const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (375 m)
+const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (455 m)
 const MARS_PARKING = MARS_R + 370;   // m from Mars's centre: just above its air (300 m)
 const SAFE_LANDING = 6;              // m/s on Mars
 const DOCK_DIST = 24;                // m, centre to centre: the lander's nose all but touches the tug's
