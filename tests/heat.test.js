@@ -132,7 +132,7 @@ test('a launch heats like any other flight: climb out of the thick air first and
     }
     return { dead: ship.dead, peak };
   };
-  const steep = launch(600), flat = launch(150);
+  const steep = launch(600), flat = launch(80);
   assert.equal(steep.dead, null);
   assert.ok(steep.peak < 0.9, 'warm, not close to failing: ' + steep.peak);
   assert.match(flat.dead ?? 'alive', /Burned up/);

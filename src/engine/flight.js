@@ -51,7 +51,7 @@ export function createFlight(level) {
     temp: COLD,                   // the ship's skin temperature (K): it glows when hot
     air: { vx: 0, vy: 0, bx: 0, by: 0 },   // the craft's velocity through the air, and the air's own (its body's) velocity:
                                   // the flames, wind, chute and embers all follow these, not the craft's velocity in space
-    burning: false, hasThrusted: false, done: false,
+    burning: false, throttle: 1, hasThrusted: false, done: false,
     flashText: '', flashUntil: 0,
     m: {},                        // the level's own state
   };
@@ -158,7 +158,7 @@ export function openChute(f) {
 }
 
 // Move the flight on by dt real seconds (times the warp), with the player's input
-// { left, right, thrust }.
+// { left, right, thrust, throttle }. throttle: the share of the engine's full push, 1 when left out.
 export function update(f, input, dt) {
   const { ship, level, system: sys } = f;
   sys.at(f.t);
@@ -168,6 +168,7 @@ export function update(f, input, dt) {
   let half = shipHalf(f);
   const tank = shipConfig(f).tank;
   f.burning = !ship.dead && !f.done && !locked && input.thrust && tank >= 0 && f.fuel[tank] > 0;
+  f.throttle = input.throttle ?? 1;
   if (f.burning) { f.hasThrusted = true; if (f.warp) setWarp(f, 0); }
   if (f.warp > MAX_WARP_IN_AIR && !ship.landed && !ship.dead && inAir(sys, ship, half)) setWarp(f, MAX_WARP_IN_AIR);
   let hMax = 1 / STEPS_PER_SECOND, rails = null;
@@ -204,8 +205,8 @@ export function update(f, input, dt) {
       if (f.burning) {
         const T = f.vehicle.tanks[tank];
         const e = engine(T, f.fuel[tank]);
-        tx = e.push * Math.cos(ship.ang); ty = e.push * Math.sin(ship.ang);
-        if (!f.rules.unlimitedFuel) f.fuel[tank] -= e.flow * h;
+        tx = e.push * f.throttle * Math.cos(ship.ang); ty = e.push * f.throttle * Math.sin(ship.ang);
+        if (!f.rules.unlimitedFuel) f.fuel[tank] -= e.flow * f.throttle * h;
         if (f.fuel[tank] <= 0) { f.fuel[tank] = 0; f.burning = false; }
       }
       rk4(sys, ship, h, tx, ty, f.t, shipDrag(f), half);

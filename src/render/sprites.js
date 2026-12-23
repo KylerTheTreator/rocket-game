@@ -2,9 +2,9 @@
 // too small to see, and a chunky little astronaut.
 import { ctx, box, poly } from './view.js';
 
-// An engine flame below y, w wide, flickering in length.
-export function drawFlame(y, w) {
-  const len = w * (3.2 + 2 * Math.random());
+// An engine flame below y, w wide, flickering in length and shorter at low power (0..1).
+export function drawFlame(y, w, power = 1) {
+  const len = w * (0.25 + 0.75 * power) * (3.2 + 2 * Math.random());
   poly([-w / 2, y, 0, y + len, w / 2, y], '#ff8a1e');
   poly([-w / 4, y, 0, y + len * 0.55, w / 4, y], '#ffe27a');
 }

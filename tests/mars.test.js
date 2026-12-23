@@ -557,19 +557,29 @@ test('the way home: the burn at the stated moment meets Earth, and the capsule s
   mars.stage(f); update(f, IDLE, DT);
   assert.equal(ship.cfg, CFG.CM, 'the capsule is cast off the tug');
   assert.ok(f.debris.some(d => d.kind === 'TUG'));
-  // Aim for the sea, as the player does when told the capsule is coming down on land: small pushes
-  // along the path move the splash point round the globe. Where it comes down unaimed is down to
-  // chance (the trip's timing moves it tens of degrees), so aim well clear of the coast.
+  // Aim for the sea, as the player does when told the capsule is coming down on land: small changes of
+  // speed move the splash point round the globe, well clear of the coast. When none of them reaches
+  // the sea, skim the air, go round and try again from the next high point.
   const seaAround = a => !isLand(a) && !isLand(a + 0.26) && !isLand(a - 0.26);
-  let aimed = false;
-  for (let i = 0; i < 800 && !aimed; i++) {
-    update(f, IDLE, 1e-6);
-    const imp = f.pred.at.earth.impact;
-    aimed = !!imp && seaAround(Math.atan2(imp.rel.earth.y, imp.rel.earth.x));
-    const ev = [ship.vx - eb().vx, ship.vy - eb().vy], k = (imp ? 0.03 : -0.03) / Math.hypot(...ev);
-    if (!aimed) { ship.vx += ev[0] * k; ship.vy += ev[1] * k; }
+  const aim = () => {
+    const { vx, vy } = ship, ev = [vx - eb().vx, vy - eb().vy], speed = Math.hypot(...ev);
+    for (let dv = 0; dv <= 12; dv += 0.25) {
+      ship.vx = vx - ev[0] * dv / speed; ship.vy = vy - ev[1] * dv / speed;
+      update(f, IDLE, 1e-6); update(f, IDLE, 1e-6);   // the path is worked out every other frame
+      const imp = f.pred.at.earth.impact;
+      if (imp && seaAround(Math.atan2(imp.rel.earth.y, imp.rel.earth.x))) return true;
+    }
+    ship.vx = vx; ship.vy = vy;
+    return false;
+  };
+  const climbing = () => (ship.x - eb().x) * (ship.vx - eb().vx) + (ship.y - eb().y) * (ship.vy - eb().vy) > 0;
+  let aimed = aim(), laps = 0;
+  while (!aimed && laps++ < 6 && !ship.dead) {
+    for (n = 0; !climbing() && !ship.dead && n < 60 * 600; n++) update(f, IDLE, DT);
+    for (n = 0; climbing() && !ship.dead && n < 60 * 600; n++) update(f, IDLE, DT);
+    aimed = aim();
   }
-  assert.ok(aimed, 'the splash point can be moved to the sea');
+  assert.ok(aimed, `the splash point can be moved to the sea (${laps} laps, ${ship.dead ?? 'alive'})`);
   let chute = false;
   for (let i = 0; i < 60 * 600 && !ship.dead && !f.m.splash; i++) {
     const ev = [ship.vx - eb().vx, ship.vy - eb().vy]; ship.ang = Math.atan2(ev[1], ev[0]) + Math.PI;

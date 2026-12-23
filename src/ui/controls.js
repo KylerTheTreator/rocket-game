@@ -7,6 +7,10 @@ import { airAt } from '../engine/physics.js';
 const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right',
                ArrowUp: 'thrust', w: 'thrust', W: 'thrust', ' ': 'thrust' };
 
+// The engine-power slider: from MIN_THROTTLE (engines cannot run at a trickle) to 1, in steps.
+const MIN_THROTTLE = 0.1, THROTTLE_STEP = 0.05, SLIDER_END = 10;   // px at each end that count as all the way
+const setThrottle = (input, v) => { input.throttle = Math.min(1, Math.max(MIN_THROTTLE, Math.round(v / THROTTLE_STEP) * THROTTLE_STEP)); };
+
 export function attachControls(app, doc, win) {
   const $ = id => doc.getElementById(id);
   const canvas = $('c'), input = app.input;
@@ -34,6 +38,16 @@ export function attachControls(app, doc, win) {
     el.addEventListener('pointercancel', up);
     el.addEventListener('lostpointercapture', up);
   }
+  // The slider sets the power only; the thrust button fires the engine. It follows the finger, also outside it.
+  const slider = $('throttle');
+  let sliding = null;
+  const slide = e => {
+    const r = slider.getBoundingClientRect();
+    setThrottle(input, (e.clientX - r.left - SLIDER_END) / (r.right - r.left - 2 * SLIDER_END));
+  };
+  slider.addEventListener('pointerdown', e => { e.preventDefault(); try { slider.setPointerCapture(e.pointerId); } catch (_) {} sliding = e.pointerId; slide(e); });
+  slider.addEventListener('pointermove', e => { if (e.pointerId === sliding) slide(e); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) slider.addEventListener(ev, e => { if (e.pointerId === sliding) sliding = null; });
   // Tapped buttons: act as soon as they are touched.
   const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
                  menuBtn: 'menu', stage: 'stage', dock: 'dock', chute: 'chute', mgExit: 'mgExit' };
@@ -52,6 +66,8 @@ export function attachControls(app, doc, win) {
     if (KEYS[e.key]) { input[KEYS[e.key]] = true; e.preventDefault(); return; }
     if (e.key === '.') act('warpUp');
     else if (e.key === ',') act('warpDown');
+    else if (e.key === ']') setThrottle(input, input.throttle + THROTTLE_STEP);
+    else if (e.key === '[') setThrottle(input, input.throttle - THROTTLE_STEP);
     else if (e.repeat) return;
     else if (e.key === 'Enter' || e.key === 'x' || e.key === 'X') act('stage');
     else if (e.key === 'k' || e.key === 'K') act('dock');
@@ -105,7 +121,10 @@ export function createButtonSync(doc) {
     shown[id + key] = value;
     apply(doc.getElementById(id), value);
   };
-  return f => {
+  return (f, throttle) => {
+    const power = Math.round(throttle * 100) + '%';
+    set('throttleText', 'text', power, (el, t) => { el.textContent = t; });
+    set('throttleFill', 'width', power, (el, w) => { el.style.width = w; });
     const ship = f.ship, cfg = shipConfig(f);
     const action = (ship.dead || f.done) ? '' : (f.level.stageLabel?.(f) ?? cfg.action);
     set('stage', 'text', action, (el, a) => { el.textContent = a || 'Stage'; el.classList.toggle('off', !a); });

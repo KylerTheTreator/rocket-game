@@ -8,14 +8,14 @@ export const G0 = 9.81;   // m/s^2: Earth's surface gravity
 // for every craft, ship, other craft and dropped part alike (the player's choice: one number to
 // tune); only an open parachute has its own, larger one. Set by the speed at which a craft falls
 // steadily near Earth's ground: drag then equals its weight.
-const FALL_SPEED = 25;    // m/s
+const FALL_SPEED = 17;    // m/s
 export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
 
 // An atmosphere: how high it reaches, the height over which density falls by a factor e, and
 // how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
 // is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
-// sound: the speed (m/s) from which a craft pushes a hot shock wave ahead of it (see heatFlux).
-export function atmosphere({ height, scaleHeight, tint, rim, surface = 1, sound = FALL_SPEED }) {
+// sound: the speed (m/s) from which a craft pushes a hot shock wave ahead of it (see heatFlux); 25 is Earth's.
+export function atmosphere({ height, scaleHeight, tint, rim, surface = 1, sound = 25 }) {
   return { height, scaleHeight, tint, rim, surface, sound, top: Math.exp(-height / scaleHeight) };
 }
 

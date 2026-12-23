@@ -14,7 +14,7 @@
 //                  chute            with a parachute: { maxSpeed, drag }
 //   debrisHeating   how dropped parts heat
 //   parts        drawings of the parts that can be dropped, by name
-//   draw(cfg, flame)   draws configuration cfg nose-up about its centre
+//   draw(cfg, flame)   draws configuration cfg nose-up about its centre; flame: the engine's power, 0 (off) to 1
 import { G0 } from '../engine/physics.js';
 import { ctx, box } from '../render/view.js';
 import { drawFlame } from '../render/sprites.js';
@@ -67,7 +67,7 @@ export const SATURN_V = {
 function drawSaturnV(cfg, flame) {
   const c = SATURN_V.configs[cfg], half = c.len / 2;
   let y = half;
-  if (flame) drawFlame(half + (cfg === CFG.CSM_LM || cfg === CFG.CSM ? 2 : 0), c.flame);
+  if (flame) drawFlame(half + (cfg === CFG.CSM_LM || cfg === CFG.CSM ? 2 : 0), c.flame, flame);
   if (cfg <= CFG.S3) {
     if (cfg === CFG.STACK) { partS1(y); y -= 17; }
     if (cfg <= CFG.S2) { partS2(y); y -= 11; }

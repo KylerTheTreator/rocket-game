@@ -102,3 +102,23 @@ test('the menu offers Continue and Restart once a mission has started, and Resta
   dom.fire('menuBtn', 'pointerdown');
   assert.ok(shown('restart') && !shown('sure'));
 });
+
+test('the power slider sets how hard the engine pushes and how fast it burns, and a new mission starts at full', () => {
+  const dom = fakeDom(), app = createApp(dom.document, dom.window);
+  app.start(LEVELS[0]); app.setMenu(false);
+  const { left, right } = dom.el('throttle').getBoundingClientRect(), mid = (left + right) / 2;
+  const burned = () => { const f = app.flight, before = f.fuel[0]; app.input.thrust = true; app.step(1 / 60); app.input.thrust = false; return before - f.fuel[0]; };
+  const full = burned();
+  dom.fire('throttle', 'pointerdown', { clientX: mid });
+  app.render();
+  assert.equal(dom.el('throttleText').textContent, '50%');
+  assert.equal(app.input.thrust, false, 'sliding does not fire the engine');
+  assert.ok(Math.abs(burned() / full - 0.5) < 0.01);
+  dom.fire('throttle', 'pointermove', { clientX: left - 50 });
+  assert.equal(app.input.throttle, 0.1, 'never quite off');
+  dom.fire('throttle', 'pointerup');
+  dom.fire('throttle', 'pointermove', { clientX: right });
+  assert.equal(app.input.throttle, 0.1, 'let go: it stays');
+  app.restart();
+  assert.equal(app.input.throttle, 1);
+});

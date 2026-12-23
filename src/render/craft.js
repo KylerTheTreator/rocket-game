@@ -46,6 +46,6 @@ export function drawShip(f) {
   const ship = f.ship, s = f.cam.s, big = shipConfig(f).len * s >= ICON_BELOW;
   if (ship.chute === 1 && !ship.landed && Math.hypot(f.air.vx, f.air.vy) > 0.5 && big) drawChute(f);
   if (!big) at(ship.x, ship.y, ship.ang, 1, () => craftIcon('#fff', f.burning));
-  else if (!f.level.drawShip?.(f)) at(ship.x, ship.y, ship.ang, s, () => f.vehicle.draw(ship.cfg, f.burning));
+  else if (!f.level.drawShip?.(f)) at(ship.x, ship.y, ship.ang, s, () => f.vehicle.draw(ship.cfg, f.burning ? f.throttle : 0));
   f.level.drawOverShip?.(f);
 }

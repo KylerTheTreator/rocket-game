@@ -17,14 +17,14 @@ export function createApp(doc, win) {
   const app = {
     level: null,
     flight: null,
-    input: { left: false, right: false, thrust: false },
+    input: { left: false, right: false, thrust: false, throttle: 1 },   // throttle: the share of full push
     menuOpen: true,
     inProgress: false,   // a mission has been started, so the menu offers Continue and Restart
     // A minigame takes over the screen while it runs, and the flight waits. { def, g, onDone }
     minigame: null,
     mgInput: { pressed: false, held: false },
     // Start a level from the beginning.
-    start(level) { app.minigame = null; app.setBody(); app.level = level; app.flight = createFlight(level); },
+    start(level) { app.minigame = null; app.setBody(); app.input.throttle = 1; app.level = level; app.flight = createFlight(level); },
     restart() { app.start(app.level); },
     setMenu(open) {
       app.menuOpen = open;
@@ -72,7 +72,7 @@ export function createApp(doc, win) {
     render() {
       const mg = app.minigame;
       if (mg) { mg.def.draw(mg.g, ctx, win.innerWidth, win.innerHeight); return; }
-      syncButtons(app.flight); drawScene(app.flight, top.getBoundingClientRect());
+      syncButtons(app.flight, app.input.throttle); drawScene(app.flight, top.getBoundingClientRect());
       if (app.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, app.fade)})`; ctx.fillRect(0, 0, win.innerWidth, win.innerHeight); }
     },
   };

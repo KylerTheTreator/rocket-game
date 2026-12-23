@@ -124,7 +124,7 @@ function drawAres(cfg, flame) {
   const c = ARES.configs[cfg], half = c.len / 2;
   let y = half;
   if (cfg === CFG.STATION) { partStation(y); return; }
-  if (flame) drawFlame(half + (cfg === CFG.STACK || cfg === CFG.TUG ? 1.8 : cfg === CFG.ENTRY ? 0.4 : 0.1), c.flame);
+  if (flame) drawFlame(half + (cfg === CFG.STACK || cfg === CFG.TUG ? 1.8 : cfg === CFG.ENTRY ? 0.4 : 0.1), c.flame, flame);
   if (cfg === CFG.STACK || cfg === CFG.TUG) {
     partTug(y); y -= TUG_LEN; partCM(y); y -= CM_LEN;
     if (cfg === CFG.STACK) { ctx.save(); ctx.translate(0, y); ctx.scale(1, -1); partLander(ENTRY_LEN, true); ctx.restore(); }   // docked nose to nose, upside down
