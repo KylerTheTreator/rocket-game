@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<!-- The Moon walk, ?t= seconds after the level starts: flag, rover drop, drive-off. -->
+<body><script type="module">
+import { loadPage, keepDrawing } from './page.js';
+import { createApp } from '../../src/app.js';
+import { LEVELS } from '../../src/levels/index.js';
+await loadPage();
+const at = +new URLSearchParams(location.search).get('t') || 8;
+const app = createApp(document, window);
+app.start(LEVELS.find(l => l.id === 'return')); app.setMenu(false);
+for (let t = 0; t < at && !app.minigame; t += 1 / 60) app.step(1 / 60);
+keepDrawing(app);
+document.title = app.minigame ? 'minigame' : 'flight';
+</script></body></html>

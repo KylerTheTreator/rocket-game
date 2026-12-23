@@ -1,0 +1,16 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<!-- The run back into the lander, ?t= seconds after the minigame ends. -->
+<body><script type="module">
+import { loadPage, keepDrawing } from './page.js';
+import { createApp } from '../../src/app.js';
+import { LEVELS } from '../../src/levels/index.js';
+await loadPage();
+const at = +new URLSearchParams(location.search).get('t') || 0;
+const app = createApp(document, window);
+app.start(LEVELS.find(l => l.id === 'return')); app.setMenu(false);
+for (let i = 0; i < 60 * 60 && !app.minigame; i++) app.step(1 / 60);
+app.endMinigame({ won: true, deaths: 0 }); app.fade = 0;
+for (let t = 0; t < at; t += 1 / 60) app.step(1 / 60);
+keepDrawing(app);
+document.title = 'ready';
+</script></body></html>
