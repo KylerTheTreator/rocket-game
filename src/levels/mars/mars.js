@@ -285,13 +285,13 @@ function goal(f, near) {
   }
   if ((c === CFG.ENTRY || c === CFG.LANDER) && near !== mars) return 'Dock with the tug again, slower than ' + DOCK_SPEED + ' m/s, then tap Dock: it is your way to Mars and home';
   if (c === CFG.ENTRY) {
-    if (ship.chute === 1) return 'Drop the heat shield, then burn to land slower than ' + SAFE_LANDING + ' m/s';
+    if (ship.chute === 1) return 'Once slowed, drop the heat shield, then burn to land slower than ' + SAFE_LANDING + ' m/s';
     if (near === mars && !ship.landed) {
       const at = pred && pred.at.mars;
       if (at && at.closed) return 'Burn against your motion to dip into the air';
-      return 'Open the parachute below ' + shipConfig(f).chute.maxSpeed + ' m/s';
+      return 'Open the drogue parachute high up, as soon as you are in the air';
     }
-    return 'Fall into the air and open the parachute';
+    return 'Fall into the air and open the drogue parachute';
   }
   if (c === CFG.LANDER) return m.marsLanded ? 'Drop the descent stage, then lift off' : 'Land on Mars slower than ' + SAFE_LANDING + ' m/s';
   if (c === CFG.ASCENT) {

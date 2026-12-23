@@ -31,7 +31,7 @@ export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.7
 // 30 m. Its top is below the 370 m orbit the ships wait in.
 export const MARS_AIR = 340;                        // its height
 const MARS_AIR_CUSHION = 80, MARS_AIR_SCALE = 30 / Math.LN2;
-export const MARS_AIR_DENSITY = 0.016;              // at the ground, compared with Earth's
+export const MARS_AIR_DENSITY = 0.05;               // at the ground, compared with Earth's
 const MARS_SOUND = 17.5;                            // m/s: sound is 0.7 times as fast in Mars's air as in Earth's
 
 // Mars is this far ahead of Earth (round the Sun) at the start, unless the level says otherwise.

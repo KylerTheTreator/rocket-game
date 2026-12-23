@@ -10,6 +10,8 @@ import { dynamicTime, atmosphere, density } from '../src/engine/physics.js';
 import { createSolarSystem, departureBurn, captureBurn, returnBurn, MARS_R, SUN_MU, EARTH_ORBIT, HOHMANN_LEAD, RETURN_LEAD, RETURN_BURN_POINT, TRANSFER_TIME } from '../src/worlds/solar-system.js';
 import { EARTH_R, EARTH_MU } from '../src/worlds/earth-moon.js';
 import { ARES, CFG } from '../src/vehicles/ares.js';
+import { createApp } from '../src/app.js';
+import { fakeDom } from './helpers/fake-dom.js';
 import { isLand } from '../src/worlds/earth-map.js';
 import { mars, marsLanding, marsReturn, solarSandbox } from '../src/levels/mars/mars.js';
 
@@ -204,7 +206,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   let chute = false, shield = false, hot = 0;
   const f = descend(f => {
     hot = Math.max(hot, f.temp); assert.ok(f.heat < 0.3, 'no big fireball at Mars');
-    if (!chute && speed(f) < 55 && altitude(f) < 110) { openChute(f); chute = f.ship.chute === 1; }
+    if (!chute && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
     if (chute && !shield && altitude(f) < 60) { mars.stage(f); shield = true; }
     if (shield) {
       f.ship.ang = Math.atan2(f.ship.y - f.system.body('mars').y, f.ship.x - f.system.body('mars').x);
@@ -216,7 +218,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   assert.ok(f.m.marsLanded && f.m.flagAt !== undefined, 'the flag goes up');
   assert.equal(f.done, false, 'the trip is not over until you are home');
   assert.equal(f.ship.cfg, CFG.LANDER);
-  assert.ok(hot > 700, 'the heat shield gets hot enough to glow: ' + hot);
+  assert.ok(hot > 450, 'the heat shield gets hot: ' + hot);
   assert.ok(f.fuel[1] > 0.1, 'fuel left');
 });
 
@@ -626,4 +628,20 @@ test('the station is scenery: no focus stop, no marker', () => {
   for (let i = 0; i < f.system.bodies.length + 2; i++) { nextFocus(f); ids.push(f.cam.focus); }
   assert.ok(!ids.includes('station'));
   assert.equal(f.craft.find(c => c.id === 'station').marker, false);
+});
+
+test('an open parachute can be drawn, the lander\'s at Mars and the capsule\'s at Earth', () => {
+  for (const [planet, cfg] of [['mars', CFG.ENTRY], ['earth', CFG.CM]]) {
+    const dom = fakeDom(), app = createApp(dom.document, dom.window);
+    app.start(mars); app.setMenu(false);
+    const f = app.flight, b = f.system.at(0).body(planet);
+    f.m.docked = false; f.craft.length = 0;
+    Object.assign(f.ship, { cfg, landed: null, x: b.x, y: b.y + b.radius + 60, vx: b.vx, vy: b.vy - 12 });
+    f.cam.zoom = 6;
+    app.step(DT);
+    dom.fire('chute', 'pointerdown');
+    assert.equal(f.ship.chute, 1);
+    for (let i = 0; i < 10; i++) { app.step(DT); app.render(); }
+    assert.equal(f.ship.chute, 1);
+  }
 });

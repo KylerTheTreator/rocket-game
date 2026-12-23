@@ -11,7 +11,7 @@
 //                  heating          how it heats in the air: { nose, limit, skin } (see BARE_HEATING below)
 //                  action           the label of the Stage button, '' when it does nothing
 //                  footHalf         landers: half the width of the feet
-//                  chute            with a parachute: { maxSpeed, drag }
+//                  chute            with a parachute: { maxSpeed, drag, size } (size: how big it is drawn, 1 when left out)
 //   debrisHeating   how dropped parts heat
 //   parts        drawings of the parts that can be dropped, by name
 //   draw(cfg, flame)   draws configuration cfg nose-up about its centre; flame: the engine's power, 0 (off) to 1

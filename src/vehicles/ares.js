@@ -11,15 +11,16 @@
 //      and dock with the command module.
 //   5. The tug burns for Earth; release the command module, and it lands in the sea.
 import { ctx, box, poly } from '../render/view.js';
+import { MARS_AIR_DENSITY } from '../worlds/solar-system.js';
 import { drawFlame } from '../render/sprites.js';
 import { partCM } from './saturn-v-parts.js';
 import { BARE_HEATING, SHIELD_HEATING, EARTH_CHUTE } from './saturn-v.js';
 
-// Every craft has the same drag (DRAG in engine/physics.js), and Mars's air is too thin for that to
-// slow a lander much. Its parachute does: a big one, that holds it to 6.4 m/s near Mars's ground.
-// That is still above the 6 m/s the legs take, so the descent engine has to finish the job.
-const MARS_G = 3.71, MARS_GROUND_AIR = 0.016;
-const MARS_CHUTE = { maxSpeed: 60, drag: MARS_G / (6.4 * 6.4 * MARS_GROUND_AIR) };   // rips off above this speed (m/s)
+// The lander's parachute is a drogue: small and strong, to be opened high up at orbital speed, where it takes off
+// most of the speed. Near Mars's ground it still falls at 14 m/s, far above the 6 m/s the legs take: the descent
+// engine does the landing. (With no parachute it hits at about 25.)
+const MARS_G = 3.71;
+const MARS_CHUTE = { maxSpeed: 100, drag: MARS_G / (14 * 14 * MARS_AIR_DENSITY), size: 0.6 };   // rips off above maxSpeed (m/s)
 
 // Lengths in metres.
 export const TUG_LEN = 23, CM_LEN = 5, SHIELD_LEN = 0.8, DESCENT_LEN = 2.6, ASCENT_LEN = 9.4;

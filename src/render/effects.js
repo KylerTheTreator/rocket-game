@@ -1,5 +1,6 @@
 // What the air does to a craft, drawn round it: embers and explosion debris, the vapour cone of
 // the wind, the reentry fireball, and the parachute.
+import { shipConfig } from '../engine/flight.js';
 import { ctx, SX, SY } from './view.js';
 import { frontOf, STRIPS } from './silhouette.js';
 import { clamp01 } from '../lib/math.js';
@@ -152,13 +153,13 @@ function drawWind(k) {
 
 // An open parachute trails behind, opposite to the direction of travel.
 export function drawChute(f) {
-  const ship = f.ship, s = f.cam.s;
+  const ship = f.ship, s = f.cam.s, w = 8 * (shipConfig(f).chute.size ?? 1);
   ctx.save(); ctx.translate(SX(ship.x), SY(ship.y)); ctx.rotate(Math.atan2(-f.air.vy, f.air.vx)); ctx.scale(s, s);
   ctx.strokeStyle = '#d7dbe3'; ctx.lineWidth = 0.25;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -8); ctx.moveTo(0, 0); ctx.lineTo(-16, 8); ctx.moveTo(0, 0); ctx.lineTo(-24, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -w); ctx.moveTo(0, 0); ctx.lineTo(-16, w); ctx.moveTo(0, 0); ctx.lineTo(-16 - w, 0); ctx.stroke();
   ctx.fillStyle = '#f08a3c';
-  ctx.beginPath(); ctx.ellipse(-16, 0, 8, 8, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-16, 0, w, w, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
   ctx.fillStyle = '#f5f5f5';
-  ctx.beginPath(); ctx.ellipse(-16, 0, 8, 3.5, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-16, 0, w, 3.5 / 8 * w, 0, Math.PI / 2, 3 * Math.PI / 2); ctx.fill();
   ctx.restore();
 }

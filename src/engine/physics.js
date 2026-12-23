@@ -13,7 +13,7 @@ export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
 
 // An atmosphere: how high it reaches, how deep the layer of full density at the ground is (cushion),
 // the height over which density falls by a factor e above that, and how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
-// is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
+// is the density at the ground compared with Earth's: 1 for Earth, 0.05 for Mars's thin air (really 0.016).
 // sound: the speed (m/s) from which a craft pushes a hot shock wave ahead of it (see heatFlux); 25 is Earth's.
 export function atmosphere({ height, scaleHeight, cushion = 0, tint, rim, surface = 1, sound = 25 }) {
   return { height, scaleHeight, cushion, tint, rim, surface, sound, top: Math.exp(-(height - cushion) / scaleHeight) };
