@@ -32,6 +32,7 @@ Variants are cheap: spread an existing level and override what differs. That is 
 | `onCraftLanded(f, craft)` | When another craft in `f.craft` touches the ground |
 | `onCraftBurned(f, craft)` | When another craft has burned up in the air (it is already gone from `f.craft`) |
 | `update(f, dt)` | Every frame while the ship is intact, after the physics. `dt` is real time |
+| `docking(f)` | What the ship could dock with right now: null, or `{ label, speed, limit, go() }`. The Dock button shows while there is something, and calls `go` if `speed` is under `limit`. `src/levels/docking.js` has the usual one |
 | `onPlayerZoom(f)` | When the player zooms (so a cutscene stops zooming for them) |
 | `status(f, near)` | `[text, colour]` to replace the usual flight status, or nothing to keep it |
 | `hudStats(f)` | Extra `[name, value]` rows for the panel |

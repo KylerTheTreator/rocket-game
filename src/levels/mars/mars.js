@@ -22,15 +22,15 @@ import { at, box } from '../../render/view.js';
 import { distance } from '../../render/hud.js';
 import { wrapAngle } from '../../lib/math.js';
 import { startSplashdown, updateSplashdown, drawSplashdown } from '../apollo/scenes.js';
+import { DOCK_SPEED, dockChance, slowNear } from '../docking.js';
 import { startDocking, updateDocking, drawDockingFlash } from './docking.js';
 
 const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (375 m)
 const MARS_PARKING = MARS_R + 370;   // m from Mars's centre: just above its air (300 m)
 const SAFE_LANDING = 6;              // m/s on Mars
 const DOCK_DIST = 24;                // m, centre to centre: the lander's nose all but touches the tug's
-const DOCK_SPEED = 5;                // m/s relative
-const DOCK_ARMED = 45;               // m: docking can start once the two have been this far apart, so undocking doesn't dock again at once
 const REFUEL_RATE = 0.35;            // of a tank per second
+const STATION_RING = 50;             // m, centre to centre: the circle round the station in which the tug can dock
 const STATION_GAP = 6;               // m between the docked ship and the station
 const DEG = 180 / Math.PI;
 const FLAG = '#e8402f';
@@ -61,7 +61,7 @@ function inOrbit(f, body, r, a, cfg) {
 }
 
 const freshState = () => ({ docked: false, refueling: false, refueled: true, marsLanded: false, flagAt: undefined,
-                            dockArmed: false, dock: null, splash: null, dockAngle: 0 });
+                            dock: null, splash: null, dockAngle: 0, berth: null });
 
 // Docked to the station, tanks nearly empty, a little before the point where the burn for Mars starts.
 function startAtEarth(f) {
@@ -71,7 +71,7 @@ function startAtEarth(f) {
   const stHalf = len(CFG.STATION) / 2, gap = len(CFG.STACK) / 2 + stHalf + STATION_GAP, da = gap / PARKING, sa = a + da;
   const v = Math.sqrt(earth.mu / PARKING);
   f.craft.push({ id: 'station', name: 'Station', home: 'earth', cfg: CFG.STATION, half: stHalf, color: STATION_COLOR,
-                 pathColor: 'rgba(150,210,255,.6)', ring: stHalf + 4, pred: null, marker: false,
+                 pathColor: 'rgba(150,210,255,.6)', ring: STATION_RING, circle: false, pred: null, marker: false,
                  x: earth.x + PARKING * Math.cos(sa), y: earth.y + PARKING * Math.sin(sa),
                  vx: earth.vx - v * Math.sin(sa), vy: earth.vy + v * Math.cos(sa), ang: sa + Math.PI / 2 });
   f.fuel[0] = 0.12;
@@ -107,13 +107,31 @@ function startOnMars(f) {
 
 // ---------- the station ----------
 
+// Dock with the station again: the ship eases into its berth, on the side it came from.
+function dockAtStation(f, st) {
+  const ship = f.ship, m = f.m, earth = bodyNow(f, 'earth');
+  const behind = wrapAngle(Math.atan2(st.y - earth.y, st.x - earth.x) - Math.atan2(ship.y - earth.y, ship.x - earth.x));
+  m.dockAngle = (behind < 0 ? -1 : 1) * (shipHalf(f) + st.half + STATION_GAP) / Math.hypot(st.x - earth.x, st.y - earth.y);
+  m.docked = true; m.refueled = f.fuel[0] >= 0.999;
+  m.berth = { t: 0, ox: ship.x - st.x, oy: ship.y - st.y, a0: ship.ang };
+  flash(f, 'Docked with the station.');
+}
+const BERTH_TIME = 3;   // s
+
 // While docked, the ship rides beside the station: same orbit, a fixed angle behind it.
-function pinToStation(f) {
+function pinToStation(f, dt) {
   const st = findCraft(f, 'station'), earth = bodyNow(f, 'earth'), ship = f.ship;
   const sx = st.x - earth.x, sy = st.y - earth.y, r = Math.hypot(sx, sy), a = Math.atan2(sy, sx) - f.m.dockAngle;
   const vs = Math.hypot(st.vx - earth.vx, st.vy - earth.vy);
   Object.assign(ship, { x: earth.x + r * Math.cos(a), y: earth.y + r * Math.sin(a),
                         vx: earth.vx - vs * Math.sin(a), vy: earth.vy + vs * Math.cos(a), ang: a + Math.PI / 2 });
+  const b = f.m.berth;
+  if (!b) return;
+  b.t += dt;
+  let k = Math.min(1, b.t / BERTH_TIME); k = k * k * (3 - 2 * k);
+  ship.x += (st.x + b.ox - ship.x) * (1 - k); ship.y += (st.y + b.oy - ship.y) * (1 - k);
+  ship.ang = b.a0 + wrapAngle(ship.ang - b.a0) * k;
+  if (k === 1) f.m.berth = null;
 }
 
 // ---------- the Stage button ----------
@@ -135,7 +153,7 @@ function undockLander(f) {
   const tugOff = half - len(CFG.TUG) / 2 + 1, landerOff = half - ENTRY_LEN / 2 + 1;
   f.craft.push(tugCraft({ x: ship.x - ax * tugOff, y: ship.y - ay * tugOff, vx: ship.vx, vy: ship.vy, ang: ship.ang, heatH: ship.heatH, home: home.id }));
   ship.x += ax * landerOff; ship.y += ay * landerOff;
-  ship.ang += Math.PI; ship.cfg = CFG.ENTRY; f.m.dockArmed = false;
+  ship.ang += Math.PI; ship.cfg = CFG.ENTRY;
   // The tug keeps the path it is on, and it has no heat shield.
   const low = home.atmosphere && at && (at.impact || (at.pe && at.pe.r - home.radius - len(CFG.TUG) / 2 < home.atmosphere.height));
   flash(f, low ? 'Careful: the tug is on a path into the air, and will burn up.'
@@ -210,6 +228,14 @@ function leadOf(f, ahead, behind) {
   return wrapAngle(Math.atan2(p.y, p.x) - Math.atan2(q.y, q.x));
 }
 
+// The lander with the tug, and the tug with the station (to fill its tanks again), whenever they are close.
+const canRefuel = cfg => cfg === CFG.STACK || cfg === CFG.TUG;
+function docking(f) {
+  if (isLander(f.ship.cfg)) return dockChance(f, findCraft(f, 'csm'), DOCK_DIST, 'Dock', startDocking);
+  if (canRefuel(f.ship.cfg)) return dockChance(f, findCraft(f, 'station'), STATION_RING, 'Dock', dockAtStation);
+  return null;
+}
+
 function update(f, dt) {
   const ship = f.ship, m = f.m, tug = findCraft(f, 'csm');
   // A parachute is only for coming down: it is gone once the craft is on the ground or is no longer
@@ -219,15 +245,11 @@ function update(f, dt) {
     f.fuel[0] = Math.min(1, f.fuel[0] + REFUEL_RATE * dt);
     if (f.fuel[0] >= 1) { m.refueling = false; m.refueled = true; flash(f, 'Tanks full. Undock when you are ready.'); }
   }
-  if (m.docked) pinToStation(f);
-  // Rendezvous: the lander (or what is left of it) only has to get close to the tug, slowly. Once
-  // close and slow enough, the docking plays out by itself.
-  if (tug && !ship.dead && isLander(ship.cfg)) {
-    const d = Math.hypot(ship.x - tug.x, ship.y - tug.y), rv = Math.hypot(ship.vx - tug.vx, ship.vy - tug.vy);
-    if (!m.dockArmed) { if (d > DOCK_ARMED) m.dockArmed = true; }
-    else if (d < 120 && f.warp > 1) setWarp(f, 1);   // the target is small: no fast-forwarding past it
-    else if (!m.dock && d < DOCK_DIST && rv < DOCK_SPEED) { startDocking(f, tug); setWarp(f, 0); }
-  }
+  if (m.docked) pinToStation(f, dt);
+  // The circle round the station shows when a craft that can dock with it is about.
+  const st = findCraft(f, 'station');
+  if (st) st.circle = !m.docked && canRefuel(ship.cfg) && Math.hypot(ship.x - st.x, ship.y - st.y) < 300;
+  if (tug && !ship.dead && !ship.landed) slowNear(f, tug);
   if (m.dock && tug) updateDocking(f, tug, dt);
   if (m.splash) updateSplashdown(f, dt);
   if (ship.landed === 'mars' && (ship.cfg === CFG.LANDER || ship.cfg === CFG.ASCENT) && !m.marsLanded) {
@@ -262,7 +284,7 @@ function goal(f, near) {
     if (toMars) return 'On course: coast to Mars, correct with small burns';
     return 'Line your path up with Mars: small burns, or come back and try again';
   }
-  if ((c === CFG.ENTRY || c === CFG.LANDER) && near !== mars) return 'Dock with the tug again, slower than ' + DOCK_SPEED + ' m/s: it is your way to Mars and home';
+  if ((c === CFG.ENTRY || c === CFG.LANDER) && near !== mars) return 'Dock with the tug again, slower than ' + DOCK_SPEED + ' m/s, then tap Dock: it is your way to Mars and home';
   if (c === CFG.ENTRY) {
     if (ship.chute === 1) return 'Drop the heat shield, then burn to land slower than ' + SAFE_LANDING + ' m/s';
     if (near === mars && !ship.landed) {
@@ -275,7 +297,7 @@ function goal(f, near) {
   if (c === CFG.LANDER) return m.marsLanded ? 'Drop the descent stage, then lift off' : 'Land on Mars slower than ' + SAFE_LANDING + ' m/s';
   if (c === CFG.ASCENT) {
     if (ship.landed) return 'Lift off and chase the tug';
-    return 'Get within ' + DOCK_DIST + ' m of the tug at under ' + DOCK_SPEED + ' m/s';
+    return 'Get within ' + DOCK_DIST + ' m of the tug at under ' + DOCK_SPEED + ' m/s, then tap Dock';
   }
   if (c === CFG.TUG) {
     if (near === mars) {
@@ -345,7 +367,7 @@ function hudStats(f) {
     if (pass < 600000) rows.push(['Earth pass', distance(pass - sys.body('earth').radius)]);
   }
   const tug = findCraft(f, 'csm');
-  if (tug && f.m.dockArmed && !ship.landed && isLander(ship.cfg)) {
+  if (tug && !ship.landed && isLander(ship.cfg)) {
     rows.push(['Tug', Math.round(Math.hypot(ship.x - tug.x, ship.y - tug.y)) + ' m · ' + Math.hypot(ship.vx - tug.vx, ship.vy - tug.vy).toFixed(1) + ' m/s']);
   }
   return rows;
@@ -391,7 +413,7 @@ export const mars = {
   intro: ['Tap Refuel, then Undock.', 'Burn forward when Mars is ahead by the angle shown.'],
   start: startAtEarth,
   locked: f => !!(f.m.docked || f.m.dock),
-  stage, stageLabel, onTouchdown, onCraftLanded, onCraftBurned, update, onPlayerZoom,
+  stage, stageLabel, onTouchdown, onCraftLanded, onCraftBurned, update, docking, onPlayerZoom,
   goal, status, hudStats, endText, drawShip, drawOverShip,
 };
 

@@ -1,7 +1,8 @@
 // What the air does to a craft, drawn round it: embers and explosion debris, the vapour cone of
 // the wind, the reentry fireball, and the parachute.
 import { ctx, SX, SY } from './view.js';
-import { shipConfig } from '../engine/flight.js';
+import { frontOf, STRIPS } from './silhouette.js';
+import { clamp01 } from '../lib/math.js';
 
 // Explosion fragments and reentry embers, added together so they glow.
 export function drawParticles(f) {
@@ -22,33 +23,108 @@ export function drawParticles(f) {
   }
 }
 
-// What the air does to the ship, to other craft and to dropped parts, all drawn the same way.
-export function drawAirEffects(f) {
-  const ship = f.ship, cfg = shipConfig(f), s = f.cam.s;
-  for (const c of f.craft) drawAirOn(c, s, c.half, f.vehicle.configs[c.cfg].halfWidth, c.airVx, c.airVy, c.wind, c.temp, c.fire);
-  for (const d of f.debris) if (!d.fixed) drawAirOn(d, s, d.half, Math.min(d.half, 3.5), d.airVx, d.airVy, d.wind, d.temp, d.fire);
-  if (!ship.dead) drawAirOn(ship, s, cfg.len / 2, cfg.halfWidth, f.air.vx, f.air.vy, f.wind, f.temp, f.heat);
+// What the air does to the ship, to other craft and to dropped parts, all drawn the same way, behind the craft.
+export function drawAirEffects(f) { eachInAir(f, drawAirOn); }
+// ... and the parts of the craft themselves that glow, drawn over them.
+export function drawHotSkins(f) { eachInAir(f, drawHotSkin); }
+
+function eachInAir(f, fn) {
+  const ship = f.ship, cfgs = f.vehicle.configs, s = f.cam.s;
+  const craft = (o, cfg, vx, vy, wind, temp, fire) => fn(o, s, f.vehicle.parts, 'c' + cfg, cfgs[cfg].len / 2, cfgs[cfg].halfWidth, () => f.vehicle.draw(cfg, false), vx, vy, wind, temp, fire);
+  for (const c of f.craft) craft(c, c.cfg, c.airVx, c.airVy, c.wind, c.temp, c.fire);
+  for (const d of f.debris) if (!d.fixed) fn(d, s, f.vehicle.parts, d.kind, d.half, Math.min(d.half, 3.5), () => f.level.debrisArt[d.kind](d.half), d.airVx, d.airVy, d.wind, d.temp, d.fire);
+  if (!ship.dead) craft(ship, ship.cfg, f.air.vx, f.air.vy, f.wind, f.temp, f.heat);
 }
-// The wind, the glow of the skin and the fireball round o, at true size, in a frame whose +x axis points along
-// its velocity through the air (vx, vy): on a planet that is moving (Mars round the Sun) the flames
+const TOO_SMALL = 6;   // px: a craft smaller than this on screen shows no glow of its skin
+
+// Set up a frame at o whose +x axis points along its velocity through the air (vx, vy), in metres, and get the
+// craft's real front in it (silhouette.js). On a planet that is moving (Mars round the Sun) the flames
 // stream back from the way the craft moves through the air, not from the way it moves through space.
-function drawAirOn(o, s, half, halfWidth, vx, vy, wind, temp, fire) {
-  if (!(wind > 0.02 || fire > 0.01 || temp > 700) || Math.hypot(vx, vy) <= 1) return;
-  const dir = Math.atan2(vy, vx), fx = Math.max(0.2, half / 25);
-  // Half the craft's length and width as the air meets it.
-  const ca = Math.abs(Math.cos(o.ang - dir)), sa = Math.abs(Math.sin(o.ang - dir));
-  const hl = half * ca + halfWidth * sa, hw = half * sa + halfWidth * ca;
+const vehicleIds = new Map();
+function inAirFrame(o, s, parts, key, half, halfWidth, draw, vx, vy, fn) {
+  if (!vehicleIds.has(parts)) vehicleIds.set(parts, vehicleIds.size);
+  const dir = Math.atan2(vy, vx);
+  const F = frontOf(vehicleIds.get(parts) + key, half, halfWidth, draw, Math.PI / 2 - o.ang + dir);
   ctx.save();
   ctx.translate(SX(o.x), SY(o.y)); ctx.rotate(-dir); ctx.scale(s, s);
-  if (wind > 0.02) {   // just ahead of the leading end
-    const u = hw / 12;
-    ctx.save(); ctx.translate(hl + 0.8 * hw - 17 * u, 0); ctx.scale(u, u);
-    drawWind(wind);
-    ctx.restore();
-  }
-  drawSkinGlow(temp, hl, hw);
-  if (fire > 0.01) { ctx.scale(fx, fx); drawFireball(fire); }
+  fn(F);
   ctx.restore();
+}
+
+// The wind, the glow and the fireball round o. They start from the craft's front as it is drawn.
+function drawAirOn(o, s, parts, key, half, halfWidth, draw, vx, vy, wind, temp, fire) {
+  if (!(wind > 0.02 || fire > 0.01 || temp > 700) || Math.hypot(vx, vy) <= 1) return;
+  inAirFrame(o, s, parts, key, half, halfWidth, draw, vx, vy, F => {
+    const hw = F.dy * STRIPS / 2, mid = F.y0 + hw;
+    if (wind > 0.02) {   // just ahead of the leading end
+      const u = Math.min(hw, half) / 12;
+      ctx.save(); ctx.translate(F.lead + 9.6 * u - 17 * u, mid); ctx.scale(u, u);
+      drawWind(wind);
+      ctx.restore();
+    }
+    const k = clamp01((temp - 700) / 300) * (1 - 0.7 * fire), size = Math.sqrt(hw * half) / 5;
+    if (k > 0) {
+      const rgb = hotColor(temp), L = half * (1 + 1.4 * k) * (0.95 + 0.1 * Math.random());
+      sheath(F, 1.5 * size, L, rgb, 0.22 * k); sheath(F, 0.9 * size, L * 0.7, rgb, 0.3 * k); sheath(F, 0.4 * size, L * 0.45, rgb, 0.45 * k);
+    }
+    if (fire > 0.01) {
+      const T = half * (2 + 10 * fire) * (0.9 + 0.2 * Math.random()), a = Math.min(1, 1.35 * fire), r = size * (0.6 + 0.6 * fire);
+      sheath(F, 3.4 * r, T, '255,60,20', 0.45 * a); sheath(F, 2 * r, T * 0.72, '255,140,40', 0.6 * a); sheath(F, 0.9 * r, T * 0.42, '255,235,190', 0.85 * a);
+    }
+  });
+}
+
+// One layer of glowing air: it stands r metres off the craft's front, follows its shape, and streams
+// back into a tail that ends T metres behind the craft.
+const RIM = 40, rimX = new Float64Array(RIM + 1);
+function sheath(F, r, T, rgb, alpha) {
+  const lo = F.y0 - r, hi = F.y0 + F.dy * STRIPS + r, end = F.back - T;
+  let top = -Infinity;
+  for (let i = 0; i <= RIM; i++) {   // the front, pushed out by r all round
+    const y = lo + (hi - lo) * i / RIM;
+    let x = -Infinity;
+    for (let n = 0; n < STRIPS; n++) {
+      const d = y - (F.y0 + (n + 0.5) * F.dy), q = r * r * 1.001 - d * d;
+      if (q > 0 && F.front[n] > -Infinity) x = Math.max(x, F.front[n] + Math.sqrt(q));
+    }
+    rimX[i] = x; top = Math.max(top, x);
+  }
+  const g = ctx.createLinearGradient(end, 0, top, 0);
+  g.addColorStop(0, 'rgba(' + rgb + ',0)'); g.addColorStop(0.6, 'rgba(' + rgb + ',' + (0.5 * alpha).toFixed(3) + ')'); g.addColorStop(1, 'rgba(' + rgb + ',' + alpha.toFixed(3) + ')');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  let first = -1, last = 0;
+  for (let i = 0; i <= RIM; i++) {
+    if (rimX[i] === -Infinity) continue;
+    const y = lo + (hi - lo) * i / RIM;
+    if (first < 0) { first = i; ctx.moveTo(rimX[i], y); } else ctx.lineTo(rimX[i], y);
+    last = i;
+  }
+  if (first < 0) return;
+  const y1 = lo + (hi - lo) * first / RIM, y2 = lo + (hi - lo) * last / RIM, mid = (y1 + y2) / 2;
+  ctx.quadraticCurveTo((rimX[last] + end) / 2, mid + (y2 - mid) * 0.95, end, mid);
+  ctx.quadraticCurveTo((rimX[first] + end) / 2, mid + (y1 - mid) * 0.95, rimX[first], y1);
+  ctx.fill();
+}
+
+// The front edge of the craft itself, glowing: brightest where it faces the air.
+function drawHotSkin(o, s, parts, key, half, halfWidth, draw, vx, vy, wind, temp) {
+  const k = clamp01((temp - 700) / 300);
+  if (!(k > 0) || half * 2 * s < TOO_SMALL || Math.hypot(vx, vy) <= 1) return;
+  inAirFrame(o, s, parts, key, half, halfWidth, draw, vx, vy, F => {
+    const rgb = hotColor(temp), size = Math.sqrt(half) / 3;
+    ctx.lineCap = 'round';
+    for (const [w, a] of [[1.6, 0.25], [0.8, 0.45]]) for (let n = 0; n < STRIPS - 1; n++) {
+      const a0 = F.front[n], a1 = F.front[n + 1];
+      if (a0 === -Infinity || a1 === -Infinity) continue;
+      const face = F.dy / Math.hypot(F.dy, a1 - a0);   // 1 facing the air, towards 0 edge-on
+      if (face < 0.25) continue;
+      const y = F.y0 + (n + 0.5) * F.dy;
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + (a * k * face).toFixed(3) + ')'; ctx.lineWidth = w * size;
+      ctx.beginPath(); ctx.moveTo(a0 - 0.2, y); ctx.lineTo(a1 - 0.2, y + F.dy); ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  });
 }
 
 // The colour of something hot enough to glow, as 'r,g,b': dull red from about 700 K, orange, yellow, white.
@@ -58,22 +134,6 @@ function hotColor(T) {
   while (i < HOT.length - 1 && T > HOT[i][0]) i++;
   const a = HOT[i - 1], b = HOT[i], k = Math.max(0, Math.min(1, (T - a[0]) / (b[0] - a[0])));
   return [1, 2, 3].map(n => Math.round(a[n] + (b[n] - a[n]) * k)).join(',');
-}
-// The skin glowing on the side that meets the air, with a short faint trail, in a frame at the craft's
-// middle whose +x axis points along the velocity, in metres. hl, hw: half its length and width as seen from there.
-function drawSkinGlow(T, hl, hw) {
-  const k = Math.max(0, Math.min(1, (T - 700) / 300));
-  if (k <= 0) return;
-  const rgb = hotColor(T), a = 0.9 * k, L = hl * (1.2 + 1.6 * k) * (0.95 + 0.1 * Math.random());
-  const t = ctx.createLinearGradient(hl, 0, -hl - L, 0);
-  t.addColorStop(0, 'rgba(' + rgb + ',' + (0.4 * a).toFixed(3) + ')'); t.addColorStop(1, 'rgba(' + rgb + ',0)');
-  ctx.fillStyle = t;
-  ctx.beginPath(); ctx.moveTo(hl, -hw * 0.7); ctx.quadraticCurveTo(-hl, -hw * 1.1, -hl - L, 0); ctx.quadraticCurveTo(-hl, hw * 1.1, hl, hw * 0.7); ctx.closePath(); ctx.fill();
-  ctx.save(); ctx.translate(hl * 0.85, 0); ctx.scale(0.45, 1);
-  const R = hw * 1.35, g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
-  g.addColorStop(0, 'rgba(' + rgb + ',' + a.toFixed(3) + ')'); g.addColorStop(0.5, 'rgba(' + rgb + ',' + (0.55 * a).toFixed(3) + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 2 * Math.PI); ctx.fill();
-  ctx.restore();
 }
 // A soft vapour cone streaming back from the craft, built from nested layers so its edges stay soft.
 const windWhite = a => 'rgba(235,245,255,' + Math.max(0, a).toFixed(3) + ')';
@@ -87,30 +147,6 @@ function drawWind(k) {
     ctx.quadraticCurveTo(-L * 0.3 * sc, -hw * 0.55 * sc, -L * sc, -hw * sc); ctx.lineTo(-L * sc, hw * sc);
     ctx.quadraticCurveTo(-L * 0.3 * sc, hw * 0.55 * sc, 6, 8);
     ctx.closePath(); ctx.fill();
-  }
-}
-
-// Reentry: a fireball wrapped round the craft that streams back into a long plasma tail.
-function drawFireball(heat) {
-  const w = (30 + 14 * heat) * Math.min(1, 0.45 + heat);   // it grows out of the glow
-  const T = w + (70 + 300 * heat) * (0.9 + 0.2 * Math.random());
-  const strength = Math.min(1, 1.35 * heat);
-  const layers = [[1, '255,60,20', 0.45], [0.72, '255,140,40', 0.6], [0.42, '255,235,190', 0.85]];
-  for (const [k, rgb, a] of layers) {
-    ctx.save(); ctx.translate(w * k, 0); ctx.scale(k, k);   // each layer's widest part sits on the craft
-    const g = ctx.createLinearGradient(-T, 0, 0, 0);
-    g.addColorStop(0, 'rgba(' + rgb + ',0)');
-    g.addColorStop(0.6, 'rgba(' + rgb + ',' + (0.5 * a * strength).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(' + rgb + ',' + (a * strength).toFixed(3) + ')');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(-T, 0);
-    ctx.quadraticCurveTo(-T * 0.45, -w * 0.5, -w * 2, -w * 0.95);
-    ctx.bezierCurveTo(-w * 0.9, -w * 1.25, 0, -w * 0.8, 0, 0);
-    ctx.bezierCurveTo(0, w * 0.8, -w * 0.9, w * 1.25, -w * 2, w * 0.95);
-    ctx.quadraticCurveTo(-T * 0.45, w * 0.5, -T, 0);
-    ctx.fill();
-    ctx.restore();
   }
 }
 

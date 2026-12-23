@@ -5,7 +5,7 @@
 //   configs      what the player is flying at each step, in order. Each one has:
 //                  len, halfWidth   size in metres (the wind is fitted to it)
 //                  tank, flame      which tank feeds the engine (-1: none) and the flame's width
-//                  heating          how it heats in the air: { nose, limit } (see BARE_HEATING below)
+//                  heating          how it heats in the air: { nose, limit, skin } (see BARE_HEATING below)
 //                  action           the label of the Stage button, '' when it does nothing
 //                  footHalf         landers: half the width of the feet
 //                  chute            with a parachute: { maxSpeed, drag }
@@ -22,10 +22,11 @@ import { partS1, partS2, partS3, partSM, partCM, partLMD, partLMA } from './satu
 export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 
 // Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
-// less) and limit the skin temperature (K) that destroys it. Bare craft are aluminium, which melts
-// at 930 K. A heat shield chars and carries the heat away, so it stands far more.
-export const BARE_HEATING = { nose: 1, limit: 930 };
-export const SHIELD_HEATING = { nose: 4.7, limit: 4200 };
+// less) and limit the skin temperature (K) that destroys it. Bare craft are steel and titanium, which
+// go soft at about this temperature: they can skim thin air, no more. A heat shield chars and carries the heat away, so it stands far more.
+// skin is how much heat it takes to warm the outside (J/m^2/K): thick metal warms slowly, the face of a shield at once.
+export const BARE_HEATING = { nose: 1, limit: 1250, skin: 3000 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 2700, skin: 500 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };

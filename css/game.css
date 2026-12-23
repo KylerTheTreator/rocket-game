@@ -16,7 +16,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
           border-color: rgba(255,170,80,.8); background: rgba(255,140,40,.18); }
 #thrust.on { background: rgba(255,140,40,.55); }
 .pill { border-radius: 18px; height: 40px; font-size: 13px; padding: 0 8px; text-align: center; line-height: 1.1; }
-#stage, #chute { right: calc(114px + env(safe-area-inset-right)); width: 96px; }
+#dock, #stage, #chute { right: calc(114px + env(safe-area-inset-right)); width: 96px; }
+#dock { bottom: calc(120px + env(safe-area-inset-bottom)); border-color: #8df0a8; }
 #stage { bottom: calc(72px + env(safe-area-inset-bottom)); }
 #chute { bottom: calc(24px + env(safe-area-inset-bottom)); }
 #top { position: fixed; top: calc(28px + env(safe-area-inset-top));   /* below the fade iOS draws under the status bar */ right: calc(10px + env(safe-area-inset-right));

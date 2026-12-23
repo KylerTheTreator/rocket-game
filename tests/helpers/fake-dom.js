@@ -12,6 +12,7 @@ export function fakeDom({ width = 390, height = 800 } = {}) {
         calls.count++;
         if (k === 'measureText') return { width: String(args[0]).length * 6.5 };
         if (k === 'createLinearGradient' || k === 'createRadialGradient') return gradient;
+        if (k === 'getImageData') return { data: new Uint8ClampedArray(4 * args[2] * args[3]) };
       };
     },
   });

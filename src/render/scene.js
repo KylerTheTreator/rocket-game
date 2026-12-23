@@ -3,7 +3,7 @@ import { ctx, W, H, useCamera } from './view.js';
 import { drawStars, drawBodies } from './world.js';
 import { drawDebris, drawOtherCraft, drawShip } from './craft.js';
 import { drawShipPath } from './paths.js';
-import { drawParticles, drawAirEffects } from './effects.js';
+import { drawParticles, drawAirEffects, drawHotSkins } from './effects.js';
 import { drawHud } from './hud.js';
 
 export function drawScene(f, topBox) {
@@ -17,14 +17,17 @@ export function drawScene(f, topBox) {
   ctx.translate(W / 2, H / 2); ctx.rotate(f.cam.rot); ctx.translate(-W / 2, -H / 2);
   drawStars(f.cam, D, !!f.level.warps);
   drawBodies(f, D);
-  drawDebris(f);
-  drawOtherCraft(f);
   if (f.pred) drawShipPath(f);
   ctx.globalCompositeOperation = 'lighter';
   drawParticles(f);
   drawAirEffects(f);
   ctx.globalCompositeOperation = 'source-over';
+  drawDebris(f);
+  drawOtherCraft(f);
   if (!f.ship.dead) drawShip(f);
+  ctx.globalCompositeOperation = 'lighter';
+  drawHotSkins(f);
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
   drawHud(f, topBox);
 }

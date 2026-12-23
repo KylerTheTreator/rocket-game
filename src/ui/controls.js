@@ -1,6 +1,6 @@
 // The player's controls: the on-screen buttons, the keyboard, and dragging, pinching and the
 // scroll wheel on the canvas. Also keeps the buttons showing the state of the flight.
-import { setWarp, openChute, shipConfig, shipHalf } from '../engine/flight.js';
+import { setWarp, openChute, tryDocking, dockingChance, shipConfig, shipHalf } from '../engine/flight.js';
 import { setCamFree, nextFocus, recenter, pan, zoomBy, focusName } from '../engine/camera.js';
 import { airAt } from '../engine/physics.js';
 
@@ -17,6 +17,7 @@ export function attachControls(app, doc, win) {
     focus: f => nextFocus(f),
     recenter: f => recenter(f),
     stage: f => f.level.stage(f),
+    dock: f => tryDocking(f),
     chute: f => openChute(f),
     menu: () => app.setMenu(true),
     mgExit: () => app.exitMinigame(),
@@ -35,7 +36,7 @@ export function attachControls(app, doc, win) {
   }
   // Tapped buttons: act as soon as they are touched.
   const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
-                 menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
+                 menuBtn: 'menu', stage: 'stage', dock: 'dock', chute: 'chute', mgExit: 'mgExit' };
   for (const [id, name] of Object.entries(TAPS)) $(id).addEventListener('pointerdown', e => { e.preventDefault(); act(name); });
 
   // In a minigame the whole screen is one button (tap or Space), and the flight's controls are off.
@@ -53,6 +54,7 @@ export function attachControls(app, doc, win) {
     else if (e.key === ',') act('warpDown');
     else if (e.repeat) return;
     else if (e.key === 'Enter' || e.key === 'x' || e.key === 'X') act('stage');
+    else if (e.key === 'k' || e.key === 'K') act('dock');
     else if (e.key === 'p' || e.key === 'P') act('chute');
     else if (e.key === 'f' || e.key === 'F') act('cam');
     else if (e.key === 'm' || e.key === 'M') act('focus');
@@ -107,6 +109,10 @@ export function createButtonSync(doc) {
     const ship = f.ship, cfg = shipConfig(f);
     const action = (ship.dead || f.done) ? '' : (f.level.stageLabel?.(f) ?? cfg.action);
     set('stage', 'text', action, (el, a) => { el.textContent = a || 'Stage'; el.classList.toggle('off', !a); });
+    // Dock shows up inside the circle round a craft you can dock with, and lights up once slow enough.
+    const dock = dockingChance(f);
+    set('dock', 'shown', !!dock, (el, on) => { el.style.display = on ? '' : 'none'; });
+    set('dock', 'text', dock ? (dock.speed < dock.limit ? dock.label : 'Too fast') : '', (el, t) => { el.textContent = t; el.classList.toggle('on', !!dock && t === dock.label); el.classList.toggle('off', t === 'Too fast'); });
     const chuteOk = !ship.dead && !f.done && !!cfg.chute && ship.chute === 0;
     set('chute', 'off', chuteOk, (el, ok) => el.classList.toggle('off', !ok));
     // Lit up while it is safe to open: in the air and slow enough.

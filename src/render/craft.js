@@ -25,8 +25,8 @@ export function drawOtherCraft(f) {
     if (c.half * 2 * s >= ICON_BELOW) at(c.x, c.y, c.ang, s, () => f.vehicle.draw(c.cfg, false));
     else if (c.marker === false) continue;   // a craft that is only scenery has no icon, ring or pointer
     else at(c.x, c.y, c.ang, 1, () => craftIcon(c.color, false));
-    if (c.marker === false) continue;
-    ctx.strokeStyle = c.color; ctx.lineWidth = 1.5;
+    if (c.marker === false && !c.circle) continue;
+    ctx.strokeStyle = c.circle ? '#8df0a8' : c.color; ctx.lineWidth = 1.5;
     // Where it really is on the screen, after the view's turn.
     const rc = Math.cos(rot), rsn = Math.sin(rot);
     const tx = W / 2 + (cx - W / 2) * rc - (cy - H / 2) * rsn, ty = H / 2 + (cx - W / 2) * rsn + (cy - H / 2) * rc;

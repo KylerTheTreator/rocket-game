@@ -8,6 +8,7 @@ import { boulderUnder } from '../../worlds/moon-surface.js';
 import { dropBottom, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
 import { setFocus } from '../../engine/camera.js';
 import { at } from '../../render/view.js';
+import { DOCK_SPEED, dockChance, slowNear } from '../docking.js';
 import { drawLaunchSite } from './launch-site.js';
 import {
   partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, drawMoonwalkBehind, startMoonReturn, updateMoonReturn, drawMoonReturn, startDocking, updateDocking, drawDockingFlash,
@@ -15,8 +16,6 @@ import {
 } from './scenes.js';
 
 const DOCK_DIST = 10;    // m, centre to centre: the two craft all but touch
-const DOCK_SPEED = 5;    // m/s relative
-const DOCK_ARMED = 25;   // m: docking can start once the two have been this far apart, so undocking doesn't dock again at once
 const MODULE_COLOR = '#8df0a8';
 
 // The command module, waiting in orbit while the lander is away.
@@ -31,7 +30,7 @@ function startOnPad(f) {
   const earth = f.system.primary;
   Object.assign(f.ship, { x: 0, y: earth.radius + SATURN_V.configs[CFG.STACK].len / 2, vx: 0, vy: 0, ang: Math.PI / 2,
                           landed: 'earth', cfg: CFG.STACK, chute: 0, heatH: 0, dead: null });
-  f.m = { moonLanded: false, dockArmed: false, eva: null, back: null, dock: null, splash: null, wantMinigame: null };
+  f.m = { moonLanded: false, eva: null, back: null, dock: null, splash: null, wantMinigame: null };
 }
 
 // The lander sits just above the top of the Moon (it settles, and the Moon walk plays), and the
@@ -67,7 +66,7 @@ function stage(f) {
     f.craft.push(commandModule({ x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx, vy: ship.vy, ang: ship.ang, heatH: ship.heatH,
                                  home: f.system.at(f.t).near(ship.x, ship.y).id }));
     ship.x += ax * 6.5; ship.y += ay * 6.5;
-    ship.ang += Math.PI; ship.cfg = CFG.LM; m.dockArmed = false;
+    ship.ang += Math.PI; ship.cfg = CFG.LM;
     flash(f, 'Lander undocked. The command module waits in orbit.');
   }
   else if (c === CFG.LM) dropBottom(f, 'LMD', 2.7, CFG.LM_ASCENT);   // on the Moon the descent stage is the launch platform
@@ -97,16 +96,12 @@ function onCraftLanded(f, craft) {
 
 function onCraftBurned(f) { die(f, 'The command module burned up in the air', false); }
 
+// With the command module, whenever the lander is close to it.
+const docking = f => dockChance(f, findCraft(f, 'csm'), DOCK_DIST, 'Dock', startDocking);
+
 function update(f, dt) {
   const ship = f.ship, m = f.m, csm = findCraft(f, 'csm');
-  // Rendezvous: the lander only has to get close to the command module, slowly. Once close and
-  // slow enough, the docking plays out by itself.
-  if (csm && !ship.dead) {
-    const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
-    if (!m.dockArmed) { if (d > DOCK_ARMED) m.dockArmed = true; }
-    else if (d < 120 && f.warp > 1) setWarp(f, 1);   // the target is small: no fast-forwarding past it
-    else if (!m.dock && d < DOCK_DIST && rv < DOCK_SPEED) { startDocking(f, csm); setWarp(f, 0); }
-  }
+  if (csm && !ship.dead && !ship.landed) slowNear(f, csm);
   if (m.dock && csm) updateDocking(f, csm, dt);
   if (m.splash) updateSplashdown(f, dt);
   if (ship.landed === 'moon' && (ship.cfg === CFG.LM || ship.cfg === CFG.LM_ASCENT) && !m.moonLanded) {
@@ -137,7 +132,7 @@ function goal(f, near) {
   if (c === CFG.LM || c === CFG.LM_ASCENT) {
     if (!m.moonLanded) return 'Land on the Moon slower than ' + moon.safeLanding + ' m/s';
     if (ship.landed) return c === CFG.LM ? 'Drop the descent stage, then lift off' : 'Lift off and chase the command module';
-    return 'Get within ' + DOCK_DIST + ' m of the command module at under ' + DOCK_SPEED + ' m/s';
+    return 'Get within ' + DOCK_DIST + ' m of the command module at under ' + DOCK_SPEED + ' m/s, then tap Dock';
   }
   if (c === CFG.CSM) {
     if (nearMoon) {
@@ -162,7 +157,7 @@ function status(f, near) {
 // The distance and closing speed to the command module, while you are after it.
 function hudStats(f) {
   const ship = f.ship, csm = findCraft(f, 'csm');
-  if (!csm || !f.m.dockArmed || ship.landed) return [];
+  if (!csm || ship.landed) return [];
   return [['Module', Math.round(Math.hypot(ship.x - csm.x, ship.y - csm.y)) + ' m · ' +
                      Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy).toFixed(1) + ' m/s']];
 }
@@ -211,7 +206,7 @@ export const apollo = {
   intro: ['Hold ▲ to fire the engine.', 'Drop each stage when its fuel runs out.'],
   start: startOnPad,
   locked: f => !!(f.m.eva || f.m.back || f.m.dock),
-  stage, onTouchdown, onCraftLanded, onCraftBurned, update, onPlayerZoom, minigame, onMinigameDone,
+  stage, onTouchdown, onCraftLanded, onCraftBurned, update, docking, onPlayerZoom, minigame, onMinigameDone,
   goal, status, hudStats, endText,
   drawOnBody, drawShip, drawOverShip,
 };

@@ -36,13 +36,13 @@ function enter(level, planet, cfg, low, speed) {
   return { f, peak, fire, took: f.t - since };
 }
 
-test('no craft of any kind gets through at orbital speed without a heat shield, at Mars or at Earth', () => {
+test('no craft gets down without a heat shield: from low orbit at Earth, or arriving at Mars', () => {
   const bare = [[mars, 'mars', [CFG.STACK, CFG.TUG, CFG.LANDER, CFG.ASCENT]], [mars, 'earth', [CFG.STACK, CFG.TUG, CFG.LANDER, CFG.ASCENT]],
                 [apollo, 'earth', [SATURN.STACK, SATURN.S2, SATURN.S3, SATURN.CSM_LM, SATURN.LM, SATURN.LM_ASCENT, SATURN.CSM]]];
   for (const [level, planet, cfgs] of bare) for (const cfg of cfgs) {
-    const { f, took } = enter(level, planet, cfg, 0.2);
+    const { f, took } = enter(level, planet, cfg, planet === 'mars' ? 0.07 : 0.2, planet === 'mars' ? 1.38 : 1);
     assert.match(f.ship.dead ?? 'alive', /Burned up/, level.vehicle.configs[cfg].id + ' at ' + planet);
-    assert.ok(took > 1.2 && took < 14, 'slowly enough to watch the bar fill: ' + took);
+    assert.ok(took > 1.2 && took < 20, 'slowly enough to watch the bar fill: ' + took);
   }
 });
 
@@ -64,8 +64,27 @@ test('the heating rule: real numbers, and nothing for a slow craft', () => {
   assert.ok(Math.abs(heatFlux(earth, 0.04, 80) / heatFlux(earth, 0.01, 80) - 2) < 1e-9, 'four times the air, twice the heat');
   assert.ok(heatFlux(earth, 0.1, 80, 4) < heatFlux(earth, 0.1, 80, 1), 'blunt is cooler');
   const settle = v => skinTemperature(COLD, heatFlux(red, 0.003, v), 1e5);
-  assert.ok(settle(36) > 1200 && settle(36) < 1700, 'low orbit speed at Mars: ' + settle(36));
+  assert.ok(settle(36) > 900 && settle(36) < 1200, 'low orbit speed at Mars: ' + settle(36));
   assert.ok(Math.abs(skinTemperature(1500, 0, 1e6) - COLD) < 1, 'and it cools down again');
+});
+
+test('aerobraking: the tug can lose speed in Mars\'s high air, and the deeper it goes the hotter it gets', () => {
+  const pass = low => {
+    const f = createFlight(marsLanding), ship = f.ship, m = () => f.system.at(f.t).body('mars');
+    ship.cfg = CFG.TUG;
+    dive(f, ship, 'mars', 14, low, 1.38);
+    const v0 = Math.hypot(ship.vx - m().vx, ship.vy - m().vy);
+    let peak = 0;
+    for (let i = 0; i < 60 * 90 && !ship.dead; i++) {
+      step(f); peak = Math.max(peak, ship.heatH);
+      if (i > 60 && Math.hypot(ship.x - m().x, ship.y - m().y) > m().radius + 314) break;
+    }
+    return { dead: ship.dead, peak, lost: v0 - Math.hypot(ship.vx - m().vx, ship.vy - m().vy) };
+  };
+  const high = pass(0.6), mid = pass(0.35), low = pass(0.25);
+  assert.ok(!high.dead && high.peak < 0.5 && high.lost < 1, 'high up: safe, but little speed lost');
+  assert.ok(!mid.dead && mid.peak > 0.5 && mid.lost > 1.2, 'lower: ' + JSON.stringify(mid));
+  assert.ok(!low.dead && low.peak > 0.7 && low.lost > 2.2, 'lower still, risky: ' + JSON.stringify(low));
 });
 
 test('in the sandboxes the bar fills and nothing is destroyed', () => {
@@ -79,7 +98,7 @@ test('the tug left in orbit burns up too if its path goes into the air, and the 
   const f = createFlight(marsLanding);
   update(f, IDLE, DT); mars.stage(f);
   const tug = f.craft[0];
-  dive(f, tug, 'mars', tug.half, 0.3);
+  dive(f, tug, 'mars', tug.half, 0.07, 1.38);
   let hot = 0;
   for (let i = 0; i < 60 * 60 && !f.ship.dead; i++) { step(f); hot = Math.max(hot, tug.temp); }
   assert.match(f.ship.dead, /tug burned up/);

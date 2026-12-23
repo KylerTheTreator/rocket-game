@@ -2,7 +2,7 @@
 // the way down, flown with the real engine.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlight, update, openChute, shipHalf } from '../src/engine/flight.js';
+import { createFlight, update, openChute, shipHalf, tryDocking, dockingChance } from '../src/engine/flight.js';
 import { nextFocus } from '../src/engine/camera.js';
 import { predict } from '../src/engine/predict.js';
 import { coast } from '../src/engine/rails.js';
@@ -200,7 +200,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   let chute = false, shield = false, hot = 0;
   const f = descend(f => {
     hot = Math.max(hot, f.temp); assert.ok(f.heat < 0.3, 'no big fireball at Mars');
-    if (!chute && speed(f) < 55 && altitude(f) < 150) { openChute(f); chute = f.ship.chute === 1; }
+    if (!chute && speed(f) < 55 && altitude(f) < 110) { openChute(f); chute = f.ship.chute === 1; }
     if (chute && !shield && altitude(f) < 60) { mars.stage(f); shield = true; }
     if (shield) {
       f.ship.ang = Math.atan2(f.ship.y - f.system.body('mars').y, f.ship.x - f.system.body('mars').x);
@@ -435,10 +435,9 @@ test('docking: close and slow enough and the tug takes over, the ascent vehicle 
   update(f, IDLE, DT); mars.stage(f); update(f, IDLE, DT);
   const tug = f.craft.find(c => c.id === 'csm'), up = Math.atan2(tug.y - mb().y, tug.x - mb().x), tx = -Math.sin(up), ty = Math.cos(up);
   f.fuel[0] = 0.6;
-  Object.assign(ship, { landed: null, x: tug.x - tx * 50, y: tug.y - ty * 50, vx: tug.vx + tx * 2, vy: tug.vy + ty * 2, ang: tug.ang });
-  f.m.dockArmed = true;
+  Object.assign(ship, { landed: null, x: tug.x - tx * 50, y: tug.y - ty * 50, vx: tug.vx + tx, vy: tug.vy + ty, ang: tug.ang });
   let docking = false;
-  for (let i = 0; i < 60 * 60 && !(docking && !f.m.dock); i++) { update(f, IDLE, DT); docking = docking || !!f.m.dock; }
+  for (let i = 0; i < 60 * 60 && !(docking && !f.m.dock); i++) { update(f, IDLE, DT); if (!docking) tryDocking(f); docking = docking || !!f.m.dock; }
   assert.ok(docking, 'the docking played');
   assert.equal(ship.cfg, CFG.TUG);
   assert.equal(f.craft.length, 0, 'the tug is the ship now');
@@ -458,6 +457,8 @@ test('parts come off at any point of the trip, not only when the plan says so', 
   assert.equal(f.m.dock, null, 'undocking does not dock again at once');
   Object.assign(ship, { x: tug.x + 50, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
   Object.assign(ship, { x: tug.x + 22, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
+  assert.equal(f.m.dock, null, 'nothing happens by itself');
+  assert.ok(dockingChance(f), 'but the Dock button is there'); tryDocking(f);
   assert.ok(f.m.dock, 'the lander docks with the tug');
   for (let i = 0; i < 600 && f.m.dock; i++) update(f, IDLE, DT);
   assert.equal(ship.cfg, CFG.STACK);
@@ -494,14 +495,26 @@ test('the ascent vehicle stands on the descent stage on Mars, and on the ground 
   assert.ok(Math.abs(altitude(g)) < 0.05, 'on the ground: ' + altitude(g));
 });
 
+test('the tug can dock with the station again and fill up', () => {
+  const f = createFlight(mars), ship = f.ship, st = f.craft[0];
+  f.m.docked = false; f.m.refueled = true; f.fuel[0] = 0.4;
+  update(f, IDLE, DT);
+  assert.ok(st.circle && dockingChance(f), 'next to the station');
+  tryDocking(f);
+  assert.ok(f.m.docked);
+  for (let i = 0; i < 240; i++) update(f, IDLE, DT);
+  assert.ok(Math.abs(Math.hypot(ship.x - st.x, ship.y - st.y) - 39.4) < 1, 'in its berth: ' + Math.hypot(ship.x - st.x, ship.y - st.y));
+  assert.equal(mars.stageLabel(f), 'Refuel');
+});
+
 test('too fast does not dock', () => {
   const f = createFlight(marsReturn), ship = f.ship;
   update(f, IDLE, DT); mars.stage(f); update(f, IDLE, DT);
   const tug = f.craft.find(c => c.id === 'csm');
   Object.assign(ship, { landed: null, x: tug.x - 30, y: tug.y, vx: tug.vx + 15, vy: tug.vy, ang: tug.ang });
-  f.m.dockArmed = true;
-  for (let i = 0; i < 60 && !f.m.dock; i++) update(f, IDLE, DT);
+  for (let i = 0; i < 60 && !f.m.dock; i++) { update(f, IDLE, DT); tryDocking(f); }
   assert.equal(f.m.dock, null);
+  assert.match(f.flashText, /Too fast to dock/);
 });
 
 test('the way home: the burn at the stated moment meets Earth, and the capsule splashes down', () => {

@@ -32,7 +32,11 @@ export function density(atm, h) {
 // Graves): flux = K * sqrt(density / nose radius) * speed^3, in W/m^2, all in real units. The planets
 // here are shrunk so that every orbital speed, at Earth and at Mars alike, is 1/80 of the real
 // one, so speeds are multiplied back by 80 first.
-const HEAT_K = 1.74e-4, REAL_SPEED = 80, SEA_LEVEL = 1.225;   // SEA_LEVEL: kg/m^3, the air at Earth's ground
+const HEAT_K = 1.74e-4, REAL_SPEED = 80;
+// kg/m^3, the air at Earth's ground as the heating sees it. Really it is 1.225. But a craft crosses these small worlds'
+// air in a far shorter distance, so here it has to brake far harder for the heat it takes. This lower
+// value makes up for that, so that skimming the air to lose speed (aerobraking) works, as it does in reality.
+const SEA_LEVEL = 0.1;
 const RADIATE = 0.85 * 5.67e-8;   // W/m^2/K^4: hot skin sheds heat by glowing, this times its temperature^4
 export const COLD = 290;          // K: a craft that is not being heated
 // The rule is for speeds far above sound. Slower than sound there is no shock wave and no such heat; in between
@@ -42,13 +46,13 @@ export function heatFlux(atm, rho, v, nose = 1) {
   const real = v * REAL_SPEED;
   return HEAT_K * Math.sqrt(rho * SEA_LEVEL / nose) * real * real * real * (1 - (atm.sound / v) ** 2);
 }
-// The skin temperature (K) after `seconds` under a flux, from temperature T. It heads for the
+// The skin temperature (K) after `seconds` under a flux, from temperature T.
+// skin is how much heat it takes to warm it (J/m^2/K). It heads for the
 // temperature at which it glows away as much as it takes in, the slower the thicker the skin.
-const SKIN = 600;                 // J/m^2/K: how much heat it takes to warm the skin
 const WARM_MAX = 350;             // K/s: the most it can change, so there is time to see it and act
-export function skinTemperature(T, flux, seconds) {
+export function skinTemperature(T, flux, seconds, skin = 3000) {
   const settle = Math.pow(flux / RADIATE + COLD ** 4, 0.25);
-  const rate = RADIATE * (settle ** 4 - T ** 4) / SKIN, step = rate / (1 + Math.abs(rate) / WARM_MAX) * seconds;
+  const rate = RADIATE * (settle ** 4 - T ** 4) / skin, step = rate / (1 + Math.abs(rate) / WARM_MAX) * seconds;
   return step > 0 ? Math.min(settle, T + step) : Math.max(settle, T + step);
 }
 

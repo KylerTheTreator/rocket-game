@@ -29,7 +29,7 @@ const MAX_DEBRIS = 8;
 const CLIMB_SPARED = 8;         // m/s: climbing this fast or faster, a craft does not heat. The air here reaches far higher
                                 // than real for the size of the planet, and would cook every launch.
 // The air itself lights up, the fireball, only under far more heat than a glowing skin needs: from FIRE_FLUX0, full at FIRE_FLUX1 (W/m^2).
-const FIRE_FLUX0 = 8e5, FIRE_FLUX1 = 1e7;
+const FIRE_FLUX0 = 2.3e5, FIRE_FLUX1 = 2.9e6;
 const EMBERS = { carry: 0.35, spread: 30 };   // the share of the craft's speed embers keep, and their spread (m/s)
 
 export function createFlight(level) {
@@ -130,6 +130,15 @@ function leaveStand(sys, ship, half) {
 
 export const findCraft = (f, id) => f.craft.find(c => c.id === id);
 export function removeCraft(f, c) { f.craft = f.craft.filter(o => o !== c); }
+
+// The craft the ship could dock with right now, as the level sees it: null, or { label, speed, limit, go }.
+export const dockingChance = f => (f.level.locked?.(f) ? null : f.level.docking?.(f)) ?? null;
+export function tryDocking(f) {
+  const d = dockingChance(f);
+  if (!d) return;
+  if (d.speed >= d.limit) flash(f, 'Too fast to dock: ' + d.speed.toFixed(1) + ' m/s. Slow to under ' + d.limit + '.');
+  else d.go();
+}
 
 // Open the parachute, if the craft has one and there is air.
 export function openChute(f) {
@@ -297,7 +306,7 @@ function heatUp(sys, o, half, heating, seconds) {
     flux = open / Math.sqrt(heating.nose);
     fire = open > 0 ? clamp01(Math.log(open / FIRE_FLUX0) / Math.log(FIRE_FLUX1 / FIRE_FLUX0)) : 0;
   }
-  const T = skinTemperature(temperature(o.heatH, heating), flux, seconds);
+  const T = skinTemperature(temperature(o.heatH, heating), flux, seconds, heating.skin);
   o.heatH = clamp01((T - COLD) / (heating.limit - COLD));
   const wind = 0.7 * clamp01(Math.sqrt(rho) / 0.17) * clamp01((v - 12) / 45) * (1 - fire);
   return { b, vx, vy, v, fire, wind, temp: T };

@@ -1,7 +1,7 @@
 // Apollo's rules, played out headless: landing, boulders, splashdown, parachute, staging.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFlight, update, openChute } from '../src/engine/flight.js';
+import { createFlight, update, openChute, tryDocking } from '../src/engine/flight.js';
 import { apollo, returnFromMoon, sandbox } from '../src/levels/apollo/apollo.js';
 import { CFG, SATURN_V } from '../src/vehicles/saturn-v.js';
 import { isLand } from '../src/worlds/earth-map.js';
@@ -119,6 +119,8 @@ test('undocked too early, the lander can go back to the command module and be wh
   assert.equal(f.m.dock, null, 'undocking does not dock again at once');
   Object.assign(f.ship, { x: csm.x + 30, y: csm.y, vx: csm.vx, vy: csm.vy }); update(f, idle, DT);
   Object.assign(f.ship, { x: csm.x + 9, y: csm.y, vx: csm.vx, vy: csm.vy }); update(f, idle, DT);
+  assert.equal(f.m.dock, null, 'nothing happens by itself');
+  tryDocking(f);
   assert.ok(f.m.dock);
   run(f, 8, () => !f.m.dock);
   assert.equal(f.ship.cfg, CFG.CSM_LM);
