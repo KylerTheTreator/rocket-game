@@ -27,7 +27,10 @@ export const SUN_MU = EARTH_MU / Math.pow(EARTH_SOI / EARTH_ORBIT, 2.5);   // so
 export const MARS_ORBIT = 1.524 * EARTH_ORBIT;
 export const MARS_R = 0.532 * EARTH_R;
 export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.71 m/s^2
-export const MARS_AIR = 300;                        // height of Mars's thin atmosphere
+// Mars's thin atmosphere is built like Earth's: a cushion of full density at the bottom, then halving every
+// 30 m. Its top is below the 370 m orbit the ships wait in.
+export const MARS_AIR = 340;                        // its height
+const MARS_AIR_CUSHION = 80, MARS_AIR_SCALE = 30 / Math.LN2;
 export const MARS_AIR_DENSITY = 0.016;              // at the ground, compared with Earth's
 const MARS_SOUND = 17.5;                            // m/s: sound is 0.7 times as fast in Mars's air as in Earth's
 
@@ -61,7 +64,7 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const mars = {
     id: 'mars', name: 'Mars', groundName: 'Mars',
     radius: MARS_R, mu: MARS_MU, safeLanding: 6,
-    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR / 5, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
+    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR_SCALE, cushion: MARS_AIR_CUSHION, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
     orbit: { distance: MARS_ORBIT, phase: marsLead },
     minPx: 3.5, dot: '#e0663a',
     art: { draw: drawMars },

@@ -26,7 +26,7 @@ import { DOCK_SPEED, dockChance } from '../docking.js';
 import { startDocking, updateDocking, drawDockingFlash } from './docking.js';
 
 const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (455 m)
-const MARS_PARKING = MARS_R + 370;   // m from Mars's centre: just above its air (300 m)
+const MARS_PARKING = MARS_R + 370;   // m from Mars's centre: just above its air (340 m)
 const SAFE_LANDING = 6;              // m/s on Mars
 const DOCK_DIST = 24;                // m, centre to centre: the lander's nose all but touches the tug's
 const REFUEL_RATE = 0.35;            // of a tank per second
