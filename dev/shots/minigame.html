@@ -1,0 +1,41 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<!-- The cave minigame at chosen moments, played by the tests' bot.
+     ?t=1,6,12,20   a sheet of those moments (seconds from the start)
+     ?t=6&one=1     just that moment, full screen
+     ?fin=9         the fight, that many seconds after its cut
+     &idle=1        never hop (to see the caught animation) -->
+<style>#sheet{position:fixed;inset:0;z-index:50;background:#0b0e18;display:flex;flex-wrap:wrap;gap:8px;padding:8px;align-content:flex-start;overflow:auto} #sheet figure{margin:0;color:#aab;font:11px system-ui} #sheet img{display:block;width:240px;border-radius:6px}</style></head>
+<body><script type="module">
+import { loadPage, keepDrawing } from './page.js';
+import { createApp } from '../../src/app.js';
+import { MINIGAMES } from '../../src/minigames/index.js';
+import { botInput } from '../../tests/helpers/cave-bot.js';
+await loadPage();
+const q = new URLSearchParams(location.search), DT = 1 / 60;
+const app = createApp(document, window);
+app.startMinigame(MINIGAMES.find(m => m.id === 'alien-cave')); app.setMenu(false);
+const g = app.minigame.g;
+if (q.get('fin')) {
+  // Skip the run: put him at the mouth with nothing in the way, and let the game make its own cut.
+  g.phase = 'run'; g.x = -9.9; g.h = g.vh = 0; g.beastX = g.x + 40; g.course.length = 0; g.hidden = false;
+  for (let i = 0; i < 10 && g.phase !== 'exit'; i++) app.step(DT);
+  g.t = g.clock = +q.get('fin'); app.step(1e-4); g.fade = 0;
+} else {
+  const sheet = document.createElement('div'); sheet.id = 'sheet';
+  let t = 0;
+  for (const at of (q.get('t') || '1,6,12,16,24,32,40').split(',').map(Number)) {
+    while (t < at && app.minigame) {
+      const i = q.get('idle') ? { pressed: false, held: false } : botInput(g);
+      app.mgInput.pressed = i.pressed; app.mgInput.held = i.held; app.step(DT); t += DT;
+    }
+    if (!app.minigame) break;
+    app.render();
+    const fig = document.createElement('figure'), img = new Image();
+    img.src = document.getElementById('c').toDataURL();
+    fig.append(img, `t=${at}s  ${g.phase}  x=${Math.round(g.x)}`); sheet.append(fig);
+  }
+  if (!q.get('one')) document.body.append(sheet);
+}
+keepDrawing(app);
+document.title = 'ready';
+</script></body></html>

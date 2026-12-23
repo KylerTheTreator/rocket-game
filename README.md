@@ -47,6 +47,7 @@ src/minigames/        short silly games that take over the screen; see src/minig
 src/render/           drawing: the world, craft, paths, air effects, the HUD
 src/ui/               on-screen buttons, keys, touch, and the menu
 tests/                node:test suites
+dev/                  preview pages, check scripts and design samples; not part of the game
 ```
 
 The engine knows nothing about Apollo. A level brings a world, a vehicle and hooks for its own

@@ -220,6 +220,7 @@ function draw(g, ctx, W, H) {
     drawAstronaut(g, ctx, sx, floorY);
     drawEffects(g, ctx, sx, floorY);
   }
+  blit(ctx, g.mouthFront, sx(0), floorY);        // the near side of the cave mouth, in front of everyone
   drawDarkness(g, ctx, sx, floorY, vw, vh);
   ctx.restore();
   drawOverlay(g, ctx, W, H);

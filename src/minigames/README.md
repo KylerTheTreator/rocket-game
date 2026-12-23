@@ -49,6 +49,7 @@ A run through a lava tube, with no text anywhere: it all has to read from the pi
 - `art.js` bakes the sprites (astronaut, creature, rocks, roof spikes, the lander and so on).
 - `mech.js` is the rover and the loader suit it turns into: one rig that morphs (the chassis tips up on its rear wheels into the torso, two-bone legs unfold, the arms swing out), and the loader's moves (guard, jab, overhand hook, reach, clamp, lift, slam, hurt, victory), each baked into a row of frames. `clawAt` says where the claw is for a frame, so the fight can hold the creature in it.
 - `world.js` builds the one long line of ground (lander, rover's parking place, cave mouth, tunnel, chamber) and the obstacle course.
+- `mouth.js` draws the cave's mouth: the crag and its brow, the far wall of the opening, daylight falling inside, and the near rocks that are drawn in front of everyone.
 - `finale.js` is the fight outside the cave. Everything in it is a function of the time since the cut (`finaleAt(g, t)`), with nothing stored, so it plays the same every time and a test can check any moment.
 - `index.js` has the phases and the numbers (speeds, hop height, gaps) as constants at the top.
 

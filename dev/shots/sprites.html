@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#2a3040;color:#ccd;font:11px system-ui}canvas{image-rendering:pixelated;display:block}</style></head>
+<!-- The cave's baked sprites. ?only=rover | morph | moves | beast | astro | rocks | <one move, e.g. jab>, &z=3 zoom -->
+<body><canvas id="c" width="1600" height="1500"></canvas><pre id="err" style="color:#f88"></pre>
+<script>addEventListener('error', e => { document.getElementById('err').textContent += (e.error?.stack || e.message) + '\n'; });</script>
+<script type="module">
+import { bakeArt } from '../../src/minigames/alien-cave/art.js';
+const q = new URLSearchParams(location.search), only = q.get('only'), Z = +q.get('z') || 2;
+const art = bakeArt((w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }));
+const cv = document.getElementById('c'), ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
+let x = 4, y = 4, rowH = 0;
+const put = (spr, label) => {
+  const w = spr.w * Z;
+  if (x + w > cv.width) { x = 4; y += rowH + 14; rowH = 0; }
+  ctx.fillStyle = '#3a4258'; ctx.fillRect(x, y, w, spr.cv.height * Z);
+  ctx.drawImage(spr.cv, x, y, w, spr.cv.height * Z);
+  ctx.fillStyle = '#ccd'; ctx.fillText(label, x + 2, y + spr.cv.height * Z + 10);
+  x += w + 4; rowH = Math.max(rowH, spr.cv.height * Z);
+};
+const all = (o, name = k => k) => { for (const k of Object.keys(o)) put(o[k], name(k)); };
+if (!only || only === 'rover') all(art.rover);
+if (!only || only === 'morph') art.mech.morph.forEach((m, i) => put(m.spr, 'morph' + i));
+if (only === 'moves') for (const [n, frames] of Object.entries(art.mech.moves)) frames.forEach((m, i) => put(m.spr, n + i));
+if (art.mech.moves[only]) art.mech.moves[only].forEach((m, i) => put(m.spr, only + i));
+if (only === 'beast') all(art.beast);
+if (only === 'astro') all(art.astro);
+if (only === 'rocks') { all(art.rocks, k => 'rock' + k); all(art.spikes, k => 'spike' + k); }
+document.title = 'ready';
+</script></body></html>
