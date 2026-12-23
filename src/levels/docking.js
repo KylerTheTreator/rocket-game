@@ -11,10 +11,3 @@ export function dockChance(f, craft, range, label, go) {
   if (!craft || ship.dead || ship.landed || f.done || Math.hypot(ship.x - craft.x, ship.y - craft.y) > range) return null;
   return { label, limit: DOCK_SPEED, speed: Math.hypot(ship.vx - craft.vx, ship.vy - craft.vy), go: () => { setWarp(f, 0); go(f, craft); } };
 }
-
-// The target is small: no fast-forwarding past it on the way in.
-export function slowNear(f, craft) {
-  const ship = f.ship, dx = ship.x - craft.x, dy = ship.y - craft.y, d = Math.hypot(dx, dy);
-  const closing = -((ship.vx - craft.vx) * dx + (ship.vy - craft.vy) * dy) / d;
-  if (d < 120 && closing > 0.3 && f.warp > 1) setWarp(f, 1);
-}

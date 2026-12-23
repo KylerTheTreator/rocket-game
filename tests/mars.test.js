@@ -145,7 +145,7 @@ test('flying the whole way: leave Earth, cross, and be captured by Mars with fue
   f.fuel[0] = tugFuelAfter(departureBurn(EARTH_R + 500).dv * best);   // the burn's fuel is spent (the station filled the tank)
   // Coast at high warp until Mars's pull takes over.
   let frames = 0;
-  while (frames++ < 3000 && f.system.near(f.ship.x, f.ship.y).id !== 'mars') { f.warp = 9; update(f, IDLE, DT); }   // the player keeps asking for more
+  while (frames++ < 3000 && f.system.near(f.ship.x, f.ship.y).id !== 'mars') { f.warp = 11; update(f, IDLE, DT); }   // the player keeps asking for more
   assert.equal(f.system.near(f.ship.x, f.ship.y).id, 'mars', 'reached Mars');
   assert.ok(f.t > 1500 && f.t < 4000, 'in about the 2,500 s the Sun-assisted trip takes, not ' + f.t);
   assert.ok(f.warps[f.warp] < f.warps[f.warps.length - 1], 'warp came down on the way in: ' + f.warps[f.warp]);
@@ -154,7 +154,7 @@ test('flying the whole way: leave Earth, cross, and be captured by Mars with fue
   const dist = () => Math.hypot(f.ship.x - marsB().x, f.ship.y - marsB().y);
   let prev = dist(), n = 0;
   while (n++ < 60 * 400) {
-    f.warp = 9;                                     // the engine slows this as Mars gets close
+    f.warp = 11;                                     // the engine slows this as Mars gets close
     update(f, IDLE, DT);
     const d = dist();
     if (d > prev && !f.ship.dead) break;     // past the low point
@@ -538,7 +538,7 @@ test('the way home: the burn at the stated moment meets Earth, and the capsule s
   }
   assert.ok(f.pred.encounters.some(e => e.body === 'earth'), 'on course for Earth');
   let n = 0;
-  while (f.system.at(f.t).near(ship.x, ship.y).id !== 'earth' && n++ < 60 * 20000 && !ship.dead) { f.warp = 9; update(f, IDLE, DT); }
+  while (f.system.at(f.t).near(ship.x, ship.y).id !== 'earth' && n++ < 60 * 20000 && !ship.dead) { f.warp = 11; update(f, IDLE, DT); }
   const eb = () => f.system.at(f.t).body('earth');
   assert.equal(f.system.at(f.t).near(ship.x, ship.y).id, 'earth');
   f.warp = 0;
@@ -551,7 +551,7 @@ test('the way home: the burn at the stated moment meets Earth, and the capsule s
     const sgn = at.impact || pe < 120 ? 1 : -1; ship.vx += Math.cos(dir) * 0.05 * sgn; ship.vy += Math.sin(dir) * 0.05 * sgn;
   }
   const alt = () => Math.hypot(ship.x - eb().x, ship.y - eb().y) - EARTH_R;
-  n = 0; while (alt() > 900 && n++ < 60 * 20000 && !ship.dead) { f.warp = alt() > 6000 ? 9 : alt() > 2500 ? 4 : 1; update(f, IDLE, DT); }
+  n = 0; while (alt() > 900 && n++ < 60 * 20000 && !ship.dead) { f.warp = alt() > 6000 ? 11 : alt() > 2500 ? 4 : 1; update(f, IDLE, DT); }
   f.warp = 0;
   assert.equal(ship.dead, null);
   mars.stage(f); update(f, IDLE, DT);

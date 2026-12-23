@@ -20,7 +20,7 @@ export function railsOrbit(sys, o, half) {
   if (energy >= 0) return null;
   const a = -b.mu / (2 * energy), hm = rx * vy - ry * vx;
   const e = Math.sqrt(Math.max(0, 1 - hm * hm / (b.mu * a)));
-  if (a * (1 - e) < b.radius + (b.atmosphere ? b.atmosphere.height : 0) + half + GROUND_CLEARANCE) return null;
+  if (a * (1 - e) < b.radius + (b.atmosphere ? b.atmosphere.height : half) + GROUND_CLEARANCE) return null;
   const far = a * (1 + e);
   if (far > RAILS_HILL * b.hill) return null;
   for (const m of sys.satellites) {

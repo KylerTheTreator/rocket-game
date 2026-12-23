@@ -159,3 +159,16 @@ test('launching burns fuel and climbs', () => {
   assert.ok(f.ship.y > f.system.primary.radius + half(CFG.STACK) + 1);
   assert.equal(f.ship.landed, null);
 });
+
+test('releasing the capsule leaves the path and the landing point as they were', () => {
+  for (const ang of [0, Math.PI / 2, Math.PI]) {
+    const f = createFlight(apollo), r = 1700, v = Math.sqrt(f.system.primary.mu / r) * 0.86;
+    Object.assign(f.ship, { cfg: CFG.CSM, landed: null, x: 0, y: r, vx: v, vy: 0, ang });
+    const lands = () => { f.pred = null; update(f, idle, 1e-6); return f.pred.at.earth.impact; };
+    const before = lands();
+    f.level.stage(f);
+    assert.equal(f.ship.cfg, CFG.CM);
+    const after = lands();
+    assert.ok(Math.abs(Math.atan2(after.y, after.x) - Math.atan2(before.y, before.x)) * 1000 < 0.5, 'within half a metre');
+  }
+});

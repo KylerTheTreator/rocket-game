@@ -5,10 +5,10 @@ import { SATURN_V, CFG } from '../../vehicles/saturn-v.js';
 import { createEarthMoon } from '../../worlds/earth-moon.js';
 import { isLand } from '../../worlds/earth-map.js';
 import { boulderUnder } from '../../worlds/moon-surface.js';
-import { dropBottom, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
+import { dropBottom, die, flash, setWarp, findCraft, removeCraft, shipConfig } from '../../engine/flight.js';
 import { setFocus } from '../../engine/camera.js';
 import { at } from '../../render/view.js';
-import { DOCK_SPEED, dockChance, slowNear } from '../docking.js';
+import { DOCK_SPEED, dockChance } from '../docking.js';
 import { drawLaunchSite } from './launch-site.js';
 import {
   partFlag, startMoonwalk, updateMoonwalk, drawMoonwalk, drawMoonwalkBehind, startMoonReturn, updateMoonReturn, drawMoonReturn, startDocking, updateDocking, drawDockingFlash,
@@ -101,7 +101,6 @@ const docking = f => dockChance(f, findCraft(f, 'csm'), DOCK_DIST, 'Dock', start
 
 function update(f, dt) {
   const ship = f.ship, m = f.m, csm = findCraft(f, 'csm');
-  if (csm && !ship.dead && !ship.landed) slowNear(f, csm);
   if (m.dock && csm) updateDocking(f, csm, dt);
   if (m.splash) updateSplashdown(f, dt);
   if (ship.landed === 'moon' && (ship.cfg === CFG.LM || ship.cfg === CFG.LM_ASCENT) && !m.moonLanded) {
@@ -116,10 +115,10 @@ function update(f, dt) {
 // ---------- what the HUD says ----------
 
 function goal(f, near) {
-  const ship = f.ship, c = ship.cfg, m = f.m, pred = f.pred, half = shipHalf(f);
+  const ship = f.ship, c = ship.cfg, m = f.m, pred = f.pred;
   const earth = f.system.primary, moon = f.system.body('moon'), nearMoon = near === moon;
   const atE = pred && pred.at.earth, atM = pred && pred.at.moon;
-  const intoAir = () => atE.impact || pred.minR - earth.radius - half < earth.atmosphere.height;
+  const intoAir = () => atE.impact || pred.minR - earth.radius < earth.atmosphere.height;
   if (c <= CFG.CSM_LM) {
     if (nearMoon) {
       if (pred && atM.closed) return c < CFG.CSM_LM ? 'In lunar orbit: drop stage 3, then undock the lander' : 'In lunar orbit: undock the lander';

@@ -105,12 +105,12 @@ export function fixDebris(f, d, bodyId) {
 }
 
 // Drop the bottom `partLen` metres of the ship, a part drawn as `kind`; the rest, configuration
-// `next`, carries on from where it is. On the ground the part stays put and the rest stands on it.
+// `next`, carries on. In flight its centre takes over the point whose path was being followed, so the path and
+// the landing point stay exactly as they were. On the ground the part stays put and the rest stands on it.
 export function dropBottom(f, kind, partLen, next) {
-  const ship = f.ship, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang), half = shipHalf(f);
-  const off = partLen / 2 - half;
+  const ship = f.ship, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang), half = shipHalf(f), nextHalf = f.vehicle.configs[next].len / 2;
+  const shift = ship.landed ? partLen - half + nextHalf : 0, off = shift - nextHalf - partLen / 2;
   addDebris(f, kind, partLen, ship.x + ax * off, ship.y + ay * off, ship.landed);
-  const shift = partLen - half + f.vehicle.configs[next].len / 2;
   ship.x += ax * shift; ship.y += ay * shift;
   ship.cfg = next;
   if (ship.landed) {
@@ -153,7 +153,7 @@ export function tryDocking(f) {
 export function openChute(f) {
   const ship = f.ship, c = shipConfig(f);
   if (ship.dead || f.done || !c.chute || ship.chute !== 0) return;
-  if (airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho <= 0) { flash(f, 'No air here for a parachute.'); return; }
+  if (airAt(f.system.at(f.t), ship.x, ship.y).rho <= 0) { flash(f, 'No air here for a parachute.'); return; }
   ship.chute = 1;
 }
 
@@ -170,7 +170,7 @@ export function update(f, input, dt) {
   f.burning = !ship.dead && !f.done && !locked && input.thrust && tank >= 0 && f.fuel[tank] > 0;
   f.throttle = input.throttle ?? 1;
   if (f.burning) { f.hasThrusted = true; if (f.warp) setWarp(f, 0); }
-  if (f.warp > MAX_WARP_IN_AIR && !ship.landed && !ship.dead && inAir(sys, ship, half)) setWarp(f, MAX_WARP_IN_AIR);
+  if (f.warp > MAX_WARP_IN_AIR && !ship.landed && !ship.dead && inAir(sys, ship)) setWarp(f, MAX_WARP_IN_AIR);
   let hMax = 1 / STEPS_PER_SECOND, rails = null;
   if (level.warps && !ship.dead) {
     const tDyn = dynamicTime(sys, ship.x, ship.y);
@@ -209,10 +209,10 @@ export function update(f, input, dt) {
         if (!f.rules.unlimitedFuel) f.fuel[tank] -= e.flow * f.throttle * h;
         if (f.fuel[tank] <= 0) { f.fuel[tank] = 0; f.burning = false; }
       }
-      rk4(sys, ship, h, tx, ty, f.t, shipDrag(f), half);
+      rk4(sys, ship, h, tx, ty, f.t, shipDrag(f));
     }
-    for (const c of f.craft) rk4(sys, c, h, 0, 0, f.t, DRAG, c.half);
-    for (const d of f.debris) if (!d.fixed) rk4(sys, d, h, 0, 0, f.t, DRAG, d.half);
+    for (const c of f.craft) rk4(sys, c, h, 0, 0, f.t, DRAG);
+    for (const d of f.debris) if (!d.fixed) rk4(sys, d, h, 0, 0, f.t, DRAG);
     f.t += h;
     sys.at(f.t);
 
@@ -300,15 +300,15 @@ function railsPlan(f, half) {
   return { list, period };
 }
 
-function inAir(sys, ship, half) {
-  return sys.bodies.some(b => b.atmosphere && Math.hypot(ship.x - b.x, ship.y - b.y) - b.radius - half < b.atmosphere.height);
+function inAir(sys, ship) {
+  return sys.bodies.some(b => b.atmosphere && Math.hypot(ship.x - b.x, ship.y - b.y) - b.radius < b.atmosphere.height);
 }
 
 // The air on o (the ship, another craft or a dropped part) over this many seconds: warms or cools
 // it (o.heatH; 1 destroys it). Returns the air it is in, its velocity through that air (vx, vy, v), its
 // skin's temperature (K), and how strongly to draw the fireball and the wind, 0..1.
 function heatUp(sys, o, half, heating, seconds) {
-  const air = airAt(sys, o.x, o.y, half), b = air.body, rho = air.rho;
+  const air = airAt(sys, o.x, o.y), b = air.body, rho = air.rho;
   const vx = o.vx - (b ? b.vx : 0), vy = o.vy - (b ? b.vy : 0), v = Math.hypot(vx, vy);
   let flux = 0, fire = 0;
   if (b) {

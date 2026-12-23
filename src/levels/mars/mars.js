@@ -22,7 +22,7 @@ import { at, box } from '../../render/view.js';
 import { distance } from '../../render/hud.js';
 import { wrapAngle } from '../../lib/math.js';
 import { startSplashdown, updateSplashdown, drawSplashdown } from '../apollo/scenes.js';
-import { DOCK_SPEED, dockChance, slowNear } from '../docking.js';
+import { DOCK_SPEED, dockChance } from '../docking.js';
 import { startDocking, updateDocking, drawDockingFlash } from './docking.js';
 
 const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (455 m)
@@ -155,7 +155,7 @@ function undockLander(f) {
   ship.x += ax * landerOff; ship.y += ay * landerOff;
   ship.ang += Math.PI; ship.cfg = CFG.ENTRY;
   // The tug keeps the path it is on, and it has no heat shield.
-  const low = home.atmosphere && at && (at.impact || (at.pe && at.pe.r - home.radius - len(CFG.TUG) / 2 < home.atmosphere.height));
+  const low = home.atmosphere && at && (at.impact || (at.pe && at.pe.r - home.radius < home.atmosphere.height));
   flash(f, low ? 'Careful: the tug is on a path into the air, and will burn up.'
     : at?.closed ? 'Lander undocked. The tug waits in orbit.' : 'Lander undocked. The tug coasts on. Dock to get back aboard.');
 }
@@ -249,7 +249,6 @@ function update(f, dt) {
   // The circle round the station shows when a craft that can dock with it is about.
   const st = findCraft(f, 'station');
   if (st) st.circle = !m.docked && canRefuel(ship.cfg) && Math.hypot(ship.x - st.x, ship.y - st.y) < 300;
-  if (tug && !ship.dead && !ship.landed) slowNear(f, tug);
   if (m.dock && tug) updateDocking(f, tug, dt);
   if (m.splash) updateSplashdown(f, dt);
   if (ship.landed === 'mars' && (ship.cfg === CFG.LANDER || ship.cfg === CFG.ASCENT) && !m.marsLanded) {
@@ -263,7 +262,7 @@ function update(f, dt) {
 // ---------- what the HUD says ----------
 
 function goal(f, near) {
-  const ship = f.ship, c = ship.cfg, m = f.m, pred = f.pred, half = shipHalf(f);
+  const ship = f.ship, c = ship.cfg, m = f.m, pred = f.pred;
   const mars = f.system.body('mars'), earth = f.system.body('earth');
   const toMars = meets(pred, 'mars'), toEarth = meets(pred, 'earth');
   const lead = Math.round(HOHMANN_LEAD * DEG);
@@ -306,7 +305,7 @@ function goal(f, near) {
       return at && at.closed ? 'Wait until Earth is ' + Math.round(-RETURN_LEAD * DEG) + '° behind Mars, then burn against its motion' : 'Burn to leave Mars for Earth';
     }
     if (near === earth) {
-      const air = pred && (pred.at.earth.impact || pred.minR - earth.radius - half < earth.atmosphere.height);
+      const air = pred && (pred.at.earth.impact || pred.minR - earth.radius < earth.atmosphere.height);
       return air ? 'Release the capsule before you reach the air' : 'Lower your path until it dips into the air';
     }
     return toEarth ? 'On course for Earth: coast home' : 'Line your path up with Earth: small burns';
@@ -328,7 +327,7 @@ function status(f, near) {
       }
       return ['Path hits ' + near.name, '#ff8f8f'];
     }
-    if (near.id === 'mars' && near.atmosphere && at.pe && at.pe.r - near.radius - shipHalf(f) < near.atmosphere.height) return ['Path dips into the air', '#ffd166'];
+    if (near.id === 'mars' && near.atmosphere && at.pe && at.pe.r - near.radius < near.atmosphere.height) return ['Path dips into the air', '#ffd166'];
     if (at.closed) return ['Orbiting ' + near.name, '#8df0a8'];
     if (near.id === 'earth' && meets(pred, 'mars')) return ['On course to meet Mars', '#9ad7ff'];
     if (near.id === 'mars' && meets(pred, 'earth')) return ['On course to meet Earth', '#9ad7ff'];
@@ -399,7 +398,7 @@ function drawOverShip(f) {
 
 // ---------- the levels ----------
 
-const WARPS = [1, 2, 5, 10, 25, 50, 100, 250, 1000, 5000];
+const WARPS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 750, 1000, 5000];
 
 export const mars = {
   id: 'mars',

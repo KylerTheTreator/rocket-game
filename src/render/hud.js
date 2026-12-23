@@ -76,7 +76,7 @@ export function drawHud(f, topBox) {
   if (!ship.dead && !f.done) {
     const maxW = Math.min(W - 150, 300);
     if (rules.goals) y = wrapText('Goal: ' + level.goal(f, near), x0, y, maxW, '#fff');
-    const [status, color] = flightStatus(f, near, r, v, half);
+    const [status, color] = flightStatus(f, near, r, v);
     if (status) wrapText(status, x0, y, maxW, color);
   }
 
@@ -104,7 +104,7 @@ export function drawHud(f, topBox) {
 }
 
 // Where the path is going, in a few words, and the colour to show them in.
-function flightStatus(f, near, r, v, half) {
+function flightStatus(f, near, r, v) {
   const pred = f.pred, P = f.system.primary;
   if (f.ship.landed) return ['', ''];
   const own = f.level.status?.(f, near);
@@ -118,7 +118,7 @@ function flightStatus(f, near, r, v, half) {
   if (pred && pred.at[P.id].impact) return ['Path hits the ' + P.groundName, '#ff8f8f'];
   if (pred && pred.encounter) return ['On course to meet the ' + f.system.body(pred.encounter.body).name, '#9ad7ff'];
   if (v * v / 2 - P.mu / r >= 0) return ['Escaping ' + P.name, '#c9a6ff'];
-  if (pred && P.atmosphere && pred.minR - P.radius - half < P.atmosphere.height) return ['Path dips into the air', '#ffd166'];
+  if (pred && P.atmosphere && pred.minR - P.radius < P.atmosphere.height) return ['Path dips into the air', '#ffd166'];
   if (pred) return ['Stable orbit', '#8df0a8'];
   return ['', ''];
 }

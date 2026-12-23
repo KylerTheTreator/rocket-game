@@ -61,7 +61,7 @@ export function predict(sys, s0, t0, k, half) {
       tStep = Math.min(tStep, Math.sqrt(d * d * d / m.mu));
     }
     const dt = sys.predK * tStep;
-    rk4(sys, s, dt, 0, 0, t, k, half);
+    rk4(sys, s, dt, 0, 0, t, k);
     t += dt;
     sys.at(t);
     const r2 = Math.hypot(s.x, s.y);
