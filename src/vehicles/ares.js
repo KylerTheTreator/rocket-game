@@ -12,41 +12,20 @@
 //   5. The tug burns for Earth; release the command module, and it lands in the sea.
 import { ctx, box, poly } from '../render/view.js';
 import { drawFlame } from '../render/sprites.js';
-import { G0 } from '../engine/physics.js';
 import { partCM } from './saturn-v-parts.js';
+import { BARE_HEATING, SHIELD_HEATING, EARTH_CHUTE } from './saturn-v.js';
 
-// Drag strength is set by the speed at which drag equals weight at the ground, so a craft's feel
-// is easy to read. Mars's ground: g 3.71, air 1.6% of Earth's. The lander falls at 15 m/s in its
-// shell, a parachute holds it to 9 m/s: still above the 6 m/s the legs take, so the descent
-// engine has to finish the job. Earth's ground (the capsule at the end): as in Apollo.
+// Every craft has the same drag (DRAG in engine/physics.js), and Mars's air is too thin for that to
+// slow a lander much. Its parachute does: a big one, that holds it to 6.4 m/s near Mars's ground.
+// That is still above the 6 m/s the legs take, so the descent engine has to finish the job.
 const MARS_G = 3.71, MARS_GROUND_AIR = 0.016;
-const marsDrag = terminal => MARS_G / (terminal * terminal * MARS_GROUND_AIR);
-export const DRAG_ENTRY = marsDrag(15);
-export const DRAG_MARS_ROCKET = marsDrag(60);   // the ascent vehicle on its way up: slim, like a rocket stage
-export const DRAG_MARS_CHUTE = marsDrag(9);
-export const DRAG_STACK = G0 / (60 * 60);      // Earth: bare craft, terminal velocity 60 m/s
-export const DRAG_CAPSULE = G0 / (17 * 17);    // Earth: the capsule, 17 m/s
-export const DRAG_CHUTE = G0 / (5 * 5);        // Earth: the capsule under its parachute, 5 m/s
-
-// Bare craft heat as little as in Apollo. The Mars shield takes far more, and its glow starts at the
-// speeds a Mars entry has (Earth's reentry is faster and in much thicker air). Without it the
-// lander can't take any heat. The capsule's own shield is Apollo's.
-// On Mars the fire shows only at the top speeds of the entry (v0..v1, m/s): glow is low because
-// the air near the ground is thick enough that density * v^3 alone would keep a slow craft burning.
-const BARE_HEATING = { q: 1, glow: 1, rate: 1 / 60000 };
-// Embers on Mars: it is slower than Earth's air, so they must be thrown back harder to look right:
-// sparkCarry is how much of the craft's speed they start with, sparkScatter their spread as a share of it.
-const MARS_SPARKS = { sparkCarry: 0.05, sparkScatter: 0.12 };
-const MARS_SHIELD_HEATING = { q: 1200, glow: 0.1, rate: 1 / 200000, v0: 25, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
-const MARS_LANDER_HEATING = { q: 50, glow: 0.1, rate: 1 / 20000, v0: 25, v1: 32, rhoGlow: 0.0012, rhoWind: 0.004, ...MARS_SPARKS };
-const CM_HEATING = { q: 2.5, glow: 1.6, rate: 1 / 200000 };
-const MARS_CHUTE = { maxSpeed: 40, drag: DRAG_MARS_CHUTE };   // rips off above this speed (m/s)
+const MARS_CHUTE = { maxSpeed: 60, drag: MARS_G / (6.4 * 6.4 * MARS_GROUND_AIR) };   // rips off above this speed (m/s)
 
 // Lengths in metres.
 export const TUG_LEN = 23, CM_LEN = 5, SHIELD_LEN = 0.8, DESCENT_LEN = 2.6, ASCENT_LEN = 9.4;
 export const LANDER_LEN = DESCENT_LEN + ASCENT_LEN;      // the lander without its heat shield
 export const ENTRY_LEN = LANDER_LEN + SHIELD_LEN;        // the lander in its heat shield
-const STACK_LEN = TUG_LEN + CM_LEN + ENTRY_LEN;
+export const STACK_LEN = TUG_LEN + CM_LEN + ENTRY_LEN;
 const TUG_CM_LEN = TUG_LEN + CM_LEN;
 
 export const CFG = { STACK: 0, TUG: 1, ENTRY: 2, LANDER: 3, ASCENT: 4, CM: 5, STATION: 6 };
@@ -58,20 +37,17 @@ export const ARES = {
     { name: 'Ascent engine', thrust: 7, dv: 120 },
   ],
   configs: [
-    { id: 'stack', len: STACK_LEN, halfWidth: 4, tank: 0, flame: 5, drag: DRAG_STACK, heating: BARE_HEATING, action: 'Undock lander' },
-    { id: 'tug', len: TUG_CM_LEN, halfWidth: 4, tank: 0, flame: 5, drag: DRAG_STACK, heating: BARE_HEATING, action: 'Release capsule' },
-    { id: 'entry', len: ENTRY_LEN, halfWidth: 3, tank: 1, flame: 2, drag: DRAG_ENTRY, heating: MARS_SHIELD_HEATING, action: 'Drop heat shield', chute: MARS_CHUTE },
-    { id: 'lander', len: LANDER_LEN, halfWidth: 2.6, tank: 1, flame: 2, drag: DRAG_ENTRY, heating: MARS_LANDER_HEATING, action: 'Drop descent stage',
+    { id: 'stack', len: STACK_LEN, halfWidth: 4, tank: 0, flame: 5, heating: BARE_HEATING, action: 'Undock lander' },
+    { id: 'tug', len: TUG_CM_LEN, halfWidth: 4, tank: 0, flame: 5, heating: BARE_HEATING, action: 'Release capsule' },
+    { id: 'entry', len: ENTRY_LEN, halfWidth: 3, tank: 1, flame: 2, heating: SHIELD_HEATING, action: 'Drop heat shield', chute: MARS_CHUTE },
+    { id: 'lander', len: LANDER_LEN, halfWidth: 2.6, tank: 1, flame: 2, heating: BARE_HEATING, action: 'Drop descent stage',
       footHalf: 4.6, chute: MARS_CHUTE },
-    // The ascent vehicle stands on the descent stage it leaves behind, so it keeps that stage's height:
-    // the bottom DESCENT_LEN of it is empty, and the platform sits there.
-    { id: 'ascent', len: LANDER_LEN, halfWidth: 2.4, tank: 2, flame: 1.6, drag: DRAG_MARS_ROCKET, heating: MARS_LANDER_HEATING, action: '', footHalf: 2.4 },
-    { id: 'cm', len: CM_LEN, halfWidth: 3.25, tank: -1, flame: 0, drag: DRAG_CAPSULE, heating: CM_HEATING, action: '',
-      chute: { maxSpeed: 40, drag: DRAG_CHUTE } },
-    { id: 'station', len: 26, halfWidth: 8, tank: -1, flame: 0, drag: DRAG_STACK, heating: BARE_HEATING, action: '' },
+    { id: 'ascent', len: ASCENT_LEN, halfWidth: 2.4, tank: 2, flame: 1.6, heating: BARE_HEATING, action: '', footHalf: 2.4 },
+    { id: 'cm', len: CM_LEN, halfWidth: 3.25, tank: -1, flame: 0, heating: SHIELD_HEATING, action: '', chute: EARTH_CHUTE },
+    { id: 'station', len: 26, halfWidth: 8, tank: -1, flame: 0, heating: BARE_HEATING, action: '' },
   ],
-  debrisDrag: DRAG_STACK,
-  parts: { SHIELD: partShield, DESCENT: partDescent, ASCENT: partAscent, TUG: partTug },
+  debrisHeating: BARE_HEATING,
+  parts: { SHIELD: partShield, DESCENT: partDescent, ASCENT: partAscent, LANDER: y => partLander(y, false), TUG: partTug },
   draw: drawAres,
 };
 
@@ -147,13 +123,13 @@ function drawAres(cfg, flame) {
   const c = ARES.configs[cfg], half = c.len / 2;
   let y = half;
   if (cfg === CFG.STATION) { partStation(y); return; }
-  if (flame) drawFlame(half + (cfg === CFG.STACK || cfg === CFG.TUG ? 1.8 : cfg === CFG.ASCENT ? -DESCENT_LEN : cfg === CFG.ENTRY ? 0.4 : 0.1), c.flame);
+  if (flame) drawFlame(half + (cfg === CFG.STACK || cfg === CFG.TUG ? 1.8 : cfg === CFG.ENTRY ? 0.4 : 0.1), c.flame);
   if (cfg === CFG.STACK || cfg === CFG.TUG) {
     partTug(y); y -= TUG_LEN; partCM(y); y -= CM_LEN;
     if (cfg === CFG.STACK) { ctx.save(); ctx.translate(0, y); ctx.scale(1, -1); partLander(ENTRY_LEN, true); ctx.restore(); }   // docked nose to nose, upside down
   }
   else if (cfg === CFG.ENTRY) partLander(y, true);
   else if (cfg === CFG.LANDER) partLander(y, false);
-  else if (cfg === CFG.ASCENT) partAscent(y - DESCENT_LEN);
+  else if (cfg === CFG.ASCENT) partAscent(y);
   else partCM(y);
 }

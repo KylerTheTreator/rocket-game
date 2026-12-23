@@ -10,7 +10,7 @@ import { lcg, wrapAngle } from '../../lib/math.js';
 import { closeUp, viewport } from '../../engine/camera.js';
 import { addDebris, fixDebris, flash, setWarp, shipHalf, removeCraft } from '../../engine/flight.js';
 import { WATER } from '../../worlds/earth-map.js';
-import { CFG } from '../../vehicles/saturn-v.js';
+import { CFG, SATURN_V } from '../../vehicles/saturn-v.js';
 
 export const EVA_FLAG_X = 7;                 // metres from the lander to the flag
 export const WALKOFF_T = 6.4, WALKOFF_SPEED = 7;   // s when he sets off after the salute; m/s (a long lunar lope)
@@ -107,7 +107,7 @@ function plantFlag(f) {
   const dx = ship.x - moon.x, dy = ship.y - moon.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
   const R = moon.radius;
   const fl = { kind: 'FLAG', half: 1.5, x: moon.x + ux * (R + 1.5) - uy * EVA_FLAG_X, y: moon.y + uy * (R + 1.5) + ux * EVA_FLAG_X,
-               vx: 0, vy: 0, ang: Math.atan2(uy, ux), drag: f.vehicle.debrisDrag, fixed: null };
+               vx: 0, vy: 0, ang: Math.atan2(uy, ux), fixed: null };
   fixDebris(f, fl, 'moon');
   f.debris.push(fl);
 }
@@ -218,10 +218,14 @@ export function updateDocking(f, csm, dt) {
   const turnBy = wrapAngle(csm.ang + Math.PI - dock.a0);
   Object.assign(ship, { x: csm.x + dock.ox + (cx * off - dock.ox) * k, y: csm.y + dock.oy + (cy * off - dock.oy) * k,
                         vx: csm.vx, vy: csm.vy, ang: dock.a0 + turnBy * k, landed: null });
-  if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash(f, 'Docked. Time to go home.'); }
+  if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash(f, f.m.moonLanded ? 'Docked. Time to go home.' : 'Docked.'); }
   if (dock.t >= DOCK_LEN + 1.8) {
-    addDebris(f, 'LMA', 3.3, ship.x, ship.y, null);   // the lander is cast off
-    Object.assign(ship, { x: csm.x, y: csm.y, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg: csm.cfg, landed: null });
+    // The lander is cast off, unless it hasn't been to the Moon yet (undocked too early): then the
+    // two are whole again, as before undocking.
+    const whole = ship.cfg === CFG.LM && !f.m.moonLanded, cfg = whole ? CFG.CSM_LM : csm.cfg;
+    if (!whole) addDebris(f, ship.cfg === CFG.LM ? 'LM' : 'LMA', 2 * shipHalf(f), ship.x, ship.y, null);
+    const ahead = SATURN_V.configs[cfg].len / 2 - csm.half;   // the middle of the craft moves forward if it got longer
+    Object.assign(ship, { x: csm.x + cx * ahead, y: csm.y + cy * ahead, vx: csm.vx, vy: csm.vy, ang: csm.ang, cfg, landed: null });
     if (!dock.pinched && f.cam.zoom > dock.zoom0) f.cam.zoomBack = dock.zoom0;
     removeCraft(f, csm);
     f.pred = null; f.m.dock = null;

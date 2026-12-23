@@ -71,22 +71,60 @@ test('the parachute needs air, and rips off if opened too fast', () => {
   assert.match(space.flashText, /No air/);
 
   const fast = createFlight(apollo);
-  dropOnto(fast, 'earth', 1, 300, 60, CFG.CM);
+  dropOnto(fast, 'earth', 1, 300, 70, CFG.CM);
   openChute(fast);
   assert.equal(fast.ship.chute, 1);
   update(fast, idle, DT);
   assert.equal(fast.ship.chute, 2);
 });
 
-test('staging drops the spent stage, but not on the pad', () => {
+test('stages can be dropped at any time: in flight with fuel left in them', () => {
   const f = createFlight(apollo);
-  f.level.stage(f);
-  assert.equal(f.ship.cfg, CFG.STACK);
-  assert.match(f.flashText, /Lift off first/);
-  f.ship.landed = null;
-  f.level.stage(f);
+  dropOnto(f, 'earth', 1, 2000, 0, CFG.STACK);
+  for (const [cfg, n] of [[CFG.S2, 1], [CFG.S3, 2], [CFG.CSM_LM, 3], [CFG.LM, 3], [CFG.LM_ASCENT, 4]]) {
+    f.level.stage(f); update(f, idle, DT);
+    assert.equal(f.ship.cfg, cfg);
+    assert.equal(f.debris.length, n);
+    assert.equal(f.ship.dead, null);
+  }
+  assert.deepEqual(f.debris.map(d => d.kind), ['S1', 'S2', 'S3', 'LMD']);
+});
+
+test('stages can be dropped on the pad too: the rest stands on them, and flies from there', () => {
+  const f = createFlight(apollo), R = f.system.primary.radius;
+  const bottom = () => Math.hypot(f.ship.x, f.ship.y) - R - half(f.ship.cfg);
+  f.level.stage(f); run(f, 1);
   assert.equal(f.ship.cfg, CFG.S2);
-  assert.deepEqual(f.debris.map(d => d.kind), ['S1']);
+  assert.equal(f.ship.dead, null);
+  assert.ok(Math.abs(bottom() - 17) < 0.1, 'on top of stage 1: ' + bottom());
+  f.level.stage(f); run(f, 1);
+  assert.ok(Math.abs(bottom() - 28) < 0.1, 'on top of both: ' + bottom());
+  assert.ok(f.debris.every(d => d.fixed), 'the dropped parts stay put');
+  f.level.stage(f); f.level.stage(f);
+  assert.equal(f.ship.cfg, CFG.CSM_LM, 'but the lander rides upside down on the nose: not on the ground');
+  const g = createFlight(apollo);
+  g.level.stage(g);
+  for (let i = 0; i < 180; i++) update(g, { ...idle, thrust: true }, DT);
+  assert.equal(g.ship.stand, 0, 'stage 2 flies off, clear of stage 1');
+  assert.equal(g.ship.landed, null);
+});
+
+test('undocked too early, the lander can go back to the command module and be whole again', () => {
+  const f = createFlight(apollo);
+  Object.assign(f.ship, { cfg: CFG.CSM_LM, landed: null, x: 0, y: 2500, vx: 62, vy: 0, ang: 0 });
+  f.level.stage(f); update(f, idle, DT);
+  const csm = f.craft[0], fuel = f.fuel[4];
+  assert.equal(csm.home, 'earth');
+  run(f, 5);
+  assert.equal(f.m.dock, null, 'undocking does not dock again at once');
+  Object.assign(f.ship, { x: csm.x + 30, y: csm.y, vx: csm.vx, vy: csm.vy }); update(f, idle, DT);
+  Object.assign(f.ship, { x: csm.x + 9, y: csm.y, vx: csm.vx, vy: csm.vy }); update(f, idle, DT);
+  assert.ok(f.m.dock);
+  run(f, 8, () => !f.m.dock);
+  assert.equal(f.ship.cfg, CFG.CSM_LM);
+  assert.equal(f.craft.length, 0);
+  assert.equal(f.debris.length, 0);
+  assert.equal(f.fuel[4], fuel);
 });
 
 test('undocking leaves the command module waiting in orbit', () => {

@@ -2,13 +2,31 @@
 
 import { clamp01 } from '../lib/math.js';
 
-export const G0 = 9.81;   // m/s^2: Earth's surface gravity, the yardstick for drag and thrust
+export const G0 = 9.81;   // m/s^2: Earth's surface gravity
+
+// How strongly the air slows a craft: slowdown (m/s^2) = DRAG * density * speed^2. It is the same
+// for every craft, ship, other craft and dropped part alike (the player's choice: one number to
+// tune); only an open parachute has its own, larger one. Set by the speed at which a craft falls
+// steadily near Earth's ground: drag then equals its weight.
+const FALL_SPEED = 25;    // m/s
+export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
+
+// How the air heats and glows, for Earth. An atmosphere's `heat` overrides any of these.
+const EARTH_HEAT = {
+  scale: 18,          // how strongly the air heats, for its density and the speed
+  v0: 45, v1: 100,    // m/s: slower than v0 nothing burns, from v1 on heating and fire are at full strength
+  rhoGlow: 0.01,      // the density from which the fire shows fully
+  rhoWind: 0.03,      // ... and the wind
+  sparkCarry: 0.35,   // how much of the craft's speed its embers keep
+  sparkScatter: 0, sparkSpread: 30,   // how far they spread: a share of the craft's speed, plus this many m/s
+};
 
 // An atmosphere: how high it reaches, the height over which density falls by a factor e, and
 // how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
 // is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
-export function atmosphere({ height, scaleHeight, tint, rim, surface = 1 }) {
-  return { height, scaleHeight, tint, rim, surface, top: Math.exp(-height / scaleHeight) };
+// heat: how it heats a craft, where that differs from Earth (see EARTH_HEAT).
+export function atmosphere({ height, scaleHeight, tint, rim, surface = 1, heat }) {
+  return { height, scaleHeight, tint, rim, surface, heat: { ...EARTH_HEAT, ...heat }, top: Math.exp(-height / scaleHeight) };
 }
 
 // Air density at height h, as a fraction of Earth's at the ground: atm.surface at the ground, an
@@ -42,7 +60,7 @@ export function dynamicTime(sys, x, y) {
 
 // Acceleration on a craft at (x, y) moving at (vx, vy): every body's gravity (inverse square),
 // air drag (k * density * v^2, against the motion through the air) and thrust (tx, ty).
-// k is the craft's drag strength and half its half-length (its bottom meets the air first).
+// k is the drag strength (DRAG, or an open parachute's) and half its half-length (its bottom meets the air first).
 // The result is left in A, to keep the integrator free of allocations.
 const A = { x: 0, y: 0 };
 function accel(sys, x, y, vx, vy, tx, ty, t, k, half) {

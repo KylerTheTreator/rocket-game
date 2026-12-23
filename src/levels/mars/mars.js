@@ -10,13 +10,13 @@
 //
 // The cheapest trip (see solar-system.js) leaves when Mars is ahead of Earth round the Sun by a set
 // angle, burning forward from near the point of the orbit that faces away from the Sun.
-import { ARES, CFG, DRAG_STACK, ENTRY_LEN, TUG_LEN, DESCENT_LEN } from '../../vehicles/ares.js';
+import { ARES, CFG, ENTRY_LEN, TUG_LEN, DESCENT_LEN, SHIELD_LEN } from '../../vehicles/ares.js';
 import {
   createSolarSystem, departureBurn, HOHMANN_LEAD, RETURN_LEAD, MARS_R,
 } from '../../worlds/solar-system.js';
 import { EARTH_R } from '../../worlds/earth-moon.js';
 import { isLand } from '../../worlds/earth-map.js';
-import { addDebris, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
+import { dropBottom, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
 import { setFocus, followZoom } from '../../engine/camera.js';
 import { at, box } from '../../render/view.js';
 import { distance } from '../../render/hud.js';
@@ -27,8 +27,9 @@ import { startDocking, updateDocking, drawDockingFlash } from './docking.js';
 const PARKING = EARTH_R + 500;       // m from Earth's centre: 500 m up, clear of the air (375 m)
 const MARS_PARKING = MARS_R + 370;   // m from Mars's centre: just above its air (300 m)
 const SAFE_LANDING = 6;              // m/s on Mars
-const DOCK_DIST = 24;                // m, centre to centre: the ascent vehicle's nose all but touches the tug's
+const DOCK_DIST = 24;                // m, centre to centre: the lander's nose all but touches the tug's
 const DOCK_SPEED = 5;                // m/s relative
+const DOCK_ARMED = 45;               // m: docking can start once the two have been this far apart, so undocking doesn't dock again at once
 const REFUEL_RATE = 0.35;            // of a tank per second
 const STATION_GAP = 6;               // m between the docked ship and the station
 const DEG = 180 / Math.PI;
@@ -37,11 +38,12 @@ const MODULE_COLOR = '#8df0a8';
 const STATION_COLOR = '#9ad7ff';
 
 const len = cfg => ARES.configs[cfg].len;
+const isLander = cfg => cfg === CFG.ENTRY || cfg === CFG.LANDER || cfg === CFG.ASCENT;
 const bodyNow = (f, id) => f.system.at(f.t).body(id);
 
 // The tug and command module, waiting in orbit while the lander is away.
 function tugCraft(state) {
-  return { id: 'csm', name: 'Tug', home: 'mars', cfg: CFG.TUG, half: len(CFG.TUG) / 2, drag: DRAG_STACK, color: MODULE_COLOR,
+  return { id: 'csm', name: 'Tug', home: 'mars', cfg: CFG.TUG, half: len(CFG.TUG) / 2, color: MODULE_COLOR,
            pathColor: 'rgba(140,240,170,.7)', ring: DOCK_DIST, pred: null, ...state };
 }
 
@@ -68,7 +70,7 @@ function startAtEarth(f) {
   // The station is a little ahead of the ship on the same orbit, so they stay side by side.
   const stHalf = len(CFG.STATION) / 2, gap = len(CFG.STACK) / 2 + stHalf + STATION_GAP, da = gap / PARKING, sa = a + da;
   const v = Math.sqrt(earth.mu / PARKING);
-  f.craft.push({ id: 'station', name: 'Station', home: 'earth', cfg: CFG.STATION, half: stHalf, drag: DRAG_STACK, color: STATION_COLOR,
+  f.craft.push({ id: 'station', name: 'Station', home: 'earth', cfg: CFG.STATION, half: stHalf, color: STATION_COLOR,
                  pathColor: 'rgba(150,210,255,.6)', ring: stHalf + 4, pred: null, marker: false,
                  x: earth.x + PARKING * Math.cos(sa), y: earth.y + PARKING * Math.sin(sa),
                  vx: earth.vx - v * Math.sin(sa), vy: earth.vy + v * Math.cos(sa), ang: sa + Math.PI / 2 });
@@ -123,46 +125,37 @@ function stageLabel(f) {
   return m.refueling ? 'Filling…' : m.refueled ? 'Undock' : 'Refuel';
 }
 
-// Drop the bottom `partLen` metres of the craft (a part named `kind`); what is left keeps flying from there.
-function dropBottom(f, kind, partLen, next) {
-  const ship = f.ship, c = ship.cfg, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
-  const oldHalf = len(c) / 2, newHalf = len(next) / 2, off = -oldHalf + partLen / 2;
-  addDebris(f, kind, partLen, ship.x + ax * off, ship.y + ay * off, null);
-  const shift = -oldHalf + partLen + newHalf;
-  ship.x += ax * shift; ship.y += ay * shift;
-  ship.cfg = next;
-}
-
 // The lander leaves the tug nose to nose and flipped round, in its heat shield. Neither craft gets a
-// push, so the orbit you set up is the orbit you keep.
+// push, so the orbit you set up is the orbit you keep. Too early? Fly back to the tug and dock.
 function undockLander(f) {
   const ship = f.ship, sys = f.system.at(f.t);
-  if (sys.near(ship.x, ship.y).id !== 'mars') { flash(f, 'Keep the lander aboard until you are in orbit round Mars.'); return; }
+  const home = sys.near(ship.x, ship.y), at = f.pred?.at[home.id];
+  if (ship.landed) { flash(f, 'The lander can only undock in flight.'); return; }
   const ax = Math.cos(ship.ang), ay = Math.sin(ship.ang), half = len(CFG.STACK) / 2;
   const tugOff = half - len(CFG.TUG) / 2 + 1, landerOff = half - ENTRY_LEN / 2 + 1;
-  f.craft.push(tugCraft({ x: ship.x - ax * tugOff, y: ship.y - ay * tugOff, vx: ship.vx, vy: ship.vy, ang: ship.ang }));
+  f.craft.push(tugCraft({ x: ship.x - ax * tugOff, y: ship.y - ay * tugOff, vx: ship.vx, vy: ship.vy, ang: ship.ang, heatH: ship.heatH, home: home.id }));
   ship.x += ax * landerOff; ship.y += ay * landerOff;
   ship.ang += Math.PI; ship.cfg = CFG.ENTRY; f.m.dockArmed = false;
-  flash(f, 'Lander undocked. The tug waits in orbit.');
+  // The tug keeps the path it is on, and it has no heat shield.
+  const low = home.atmosphere && at && (at.impact || (at.pe && at.pe.r - home.radius - len(CFG.TUG) / 2 < home.atmosphere.height));
+  flash(f, low ? 'Careful: the tug is on a path into the air, and will burn up.'
+    : at?.closed ? 'Lander undocked. The tug waits in orbit.' : 'Lander undocked. The tug coasts on. Dock to get back aboard.');
 }
 
-// The descent stage stays on Mars as the launch platform: it sits in the empty bottom of the ascent vehicle.
+// On Mars the descent stage stays behind as the launch platform. In the air it falls away, and the
+// ascent engine takes over: a way out of a landing that is going wrong.
 function dropDescent(f) {
-  const ship = f.ship;
-  if (ship.landed !== 'mars') { flash(f, 'Land first. The descent stage is your launch platform.'); return; }
-  const ax = Math.cos(ship.ang), ay = Math.sin(ship.ang), off = -len(CFG.LANDER) / 2 + DESCENT_LEN / 2;
-  addDebris(f, 'DESCENT', DESCENT_LEN, ship.x + ax * off, ship.y + ay * off, 'mars');
-  ship.cfg = CFG.ASCENT;
-  flash(f, 'Ready for lift off. Chase the tug.');
+  dropBottom(f, 'DESCENT', DESCENT_LEN, CFG.ASCENT);
+  flash(f, f.ship.landed ? 'Ready for lift off. Chase the tug.' : 'Descent stage dropped. The ascent engine is yours.');
 }
 
 function releaseCapsule(f) {
-  const near = f.system.at(f.t).near(f.ship.x, f.ship.y);
-  if (near.id !== 'earth') { flash(f, 'Keep the tug until you are near Earth. You need it to get home.'); return; }
   dropBottom(f, 'TUG', TUG_LEN, CFG.CM);
   f.ship.chute = 0;
+  if (f.system.at(f.t).near(f.ship.x, f.ship.y).id !== 'earth') flash(f, 'Capsule released. It has no engine: it can only coast from here.');
 }
 
+// Parts come off whenever the player likes, not only when the plan says so.
 function stage(f) {
   const ship = f.ship, m = f.m;
   if (ship.dead || f.done || m.dock || m.splash || m.refueling) return;
@@ -174,7 +167,7 @@ function stage(f) {
   const c = ship.cfg;
   if (c === CFG.STACK) undockLander(f);
   else if (c === CFG.TUG) releaseCapsule(f);
-  else if (c === CFG.ENTRY) { if (ship.landed) { flash(f, 'Too late for that: lift off first.'); return; } dropBottom(f, 'SHIELD', 0.8, CFG.LANDER); }
+  else if (c === CFG.ENTRY) dropBottom(f, 'SHIELD', SHIELD_LEN, CFG.LANDER);
   else if (c === CFG.LANDER) dropDescent(f);
   else return;
   f.pred = null;
@@ -204,6 +197,10 @@ function onCraftLanded(f, craft) {
   die(f, craft.id === 'station' ? 'The station came down.' : 'The tug crashed', false);
 }
 
+function onCraftBurned(f, craft) {
+  die(f, craft.id === 'station' ? 'The station burned up.' : 'The tug burned up in the air', false);
+}
+
 // Whether the predicted path enters the pull of the body with this id.
 const meets = (pred, id) => !!pred && pred.encounters.some(e => e.body === id);
 
@@ -223,17 +220,17 @@ function update(f, dt) {
     if (f.fuel[0] >= 1) { m.refueling = false; m.refueled = true; flash(f, 'Tanks full. Undock when you are ready.'); }
   }
   if (m.docked) pinToStation(f);
-  // Rendezvous: the ascent vehicle only has to get close to the tug, slowly. Once close and slow
-  // enough, the docking plays out by itself.
-  if (tug && !ship.dead && ship.cfg === CFG.ASCENT) {
+  // Rendezvous: the lander (or what is left of it) only has to get close to the tug, slowly. Once
+  // close and slow enough, the docking plays out by itself.
+  if (tug && !ship.dead && isLander(ship.cfg)) {
     const d = Math.hypot(ship.x - tug.x, ship.y - tug.y), rv = Math.hypot(ship.vx - tug.vx, ship.vy - tug.vy);
-    if (!m.dockArmed) { if (d > 150) m.dockArmed = true; }
+    if (!m.dockArmed) { if (d > DOCK_ARMED) m.dockArmed = true; }
     else if (d < 120 && f.warp > 1) setWarp(f, 1);   // the target is small: no fast-forwarding past it
     else if (!m.dock && d < DOCK_DIST && rv < DOCK_SPEED) { startDocking(f, tug); setWarp(f, 0); }
   }
   if (m.dock && tug) updateDocking(f, tug, dt);
   if (m.splash) updateSplashdown(f, dt);
-  if (ship.landed === 'mars' && ship.cfg === CFG.LANDER && !m.marsLanded) {
+  if (ship.landed === 'mars' && (ship.cfg === CFG.LANDER || ship.cfg === CFG.ASCENT) && !m.marsLanded) {
     const mars = bodyNow(f, 'mars');
     m.marsLanded = true;
     m.flagAt = Math.atan2(ship.y - mars.y, ship.x - mars.x);
@@ -265,6 +262,7 @@ function goal(f, near) {
     if (toMars) return 'On course: coast to Mars, correct with small burns';
     return 'Line your path up with Mars: small burns, or come back and try again';
   }
+  if ((c === CFG.ENTRY || c === CFG.LANDER) && near !== mars) return 'Dock with the tug again, slower than ' + DOCK_SPEED + ' m/s: it is your way to Mars and home';
   if (c === CFG.ENTRY) {
     if (ship.chute === 1) return 'Drop the heat shield, then burn to land slower than ' + SAFE_LANDING + ' m/s';
     if (near === mars && !ship.landed) {
@@ -291,6 +289,7 @@ function goal(f, near) {
     }
     return toEarth ? 'On course for Earth: coast home' : 'Line your path up with Earth: small burns';
   }
+  if (near !== earth) return toEarth ? 'Coast to Earth' : 'The capsule has no engine: this path does not lead home';
   if (ship.chute === 1) return 'Come down in the sea';
   return 'Survive reentry, then open the parachute below ' + shipConfig(f).chute.maxSpeed + ' m/s';
 }
@@ -346,7 +345,7 @@ function hudStats(f) {
     if (pass < 600000) rows.push(['Earth pass', distance(pass - sys.body('earth').radius)]);
   }
   const tug = findCraft(f, 'csm');
-  if (tug && f.m.dockArmed && !ship.landed && ship.cfg === CFG.ASCENT) {
+  if (tug && f.m.dockArmed && !ship.landed && isLander(ship.cfg)) {
     rows.push(['Tug', Math.round(Math.hypot(ship.x - tug.x, ship.y - tug.y)) + ' m · ' + Math.hypot(ship.vx - tug.vx, ship.vy - tug.vy).toFixed(1) + ' m/s']);
   }
   return rows;
@@ -392,7 +391,7 @@ export const mars = {
   intro: ['Tap Refuel, then Undock.', 'Burn forward when Mars is ahead by the angle shown.'],
   start: startAtEarth,
   locked: f => !!(f.m.docked || f.m.dock),
-  stage, stageLabel, onTouchdown, onCraftLanded, update, onPlayerZoom,
+  stage, stageLabel, onTouchdown, onCraftLanded, onCraftBurned, update, onPlayerZoom,
   goal, status, hudStats, endText, drawShip, drawOverShip,
 };
 

@@ -19,7 +19,7 @@ for (const level of LEVELS) {
     const v = level.vehicle;
     assert.equal(typeof v.draw, 'function');
     v.configs.forEach((c, i) => {
-      for (const key of ['len', 'halfWidth', 'flame', 'drag']) assert.equal(typeof c[key], 'number', `config ${i} ${key}`);
+      for (const key of ['len', 'halfWidth', 'flame']) assert.equal(typeof c[key], 'number', `config ${i} ${key}`);
       assert.ok(c.tank >= -1 && c.tank < v.tanks.length, `config ${i} tank`);
       assert.equal(typeof c.heating.rate, 'number', `config ${i} heating`);
       assert.equal(typeof c.action, 'string', `config ${i} action`);

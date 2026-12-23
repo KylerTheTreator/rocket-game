@@ -110,7 +110,7 @@ export function createButtonSync(doc) {
     const chuteOk = !ship.dead && !f.done && !!cfg.chute && ship.chute === 0;
     set('chute', 'off', chuteOk, (el, ok) => el.classList.toggle('off', !ok));
     // Lit up while it is safe to open: in the air and slow enough.
-    const lit = chuteOk && Math.hypot(ship.vx, ship.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
+    const lit = chuteOk && Math.hypot(f.air.vx, f.air.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
     set('chute', 'on', lit, (el, on) => el.classList.toggle('on', on));
     set('warpLabel', 'html', f.warps[f.warp] + '&times;', (el, h) => { el.innerHTML = h; });
     set('cam', 'text', f.cam.free ? 'Cam: Free' : 'Cam: Follow', (el, t) => { el.textContent = t; });

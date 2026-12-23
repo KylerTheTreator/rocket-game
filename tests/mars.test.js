@@ -200,7 +200,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   let chute = false, shield = false, glow = 0;
   const f = descend(f => {
     glow = Math.max(glow, f.heat);
-    if (!chute && speed(f) < 30 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
+    if (!chute && speed(f) < 55 && altitude(f) < 150) { openChute(f); chute = f.ship.chute === 1; }
     if (chute && !shield && altitude(f) < 60) { mars.stage(f); shield = true; }
     if (shield) {
       f.ship.ang = Math.atan2(f.ship.y - f.system.body('mars').y, f.ship.x - f.system.body('mars').x);
@@ -219,7 +219,7 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
 test('the parachute alone is not enough, and neither is falling without one', () => {
   let chute = false;
   const withChuteOnly = descend(f => {
-    if (!chute && speed(f) < 30 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
+    if (!chute && speed(f) < 55 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
   });
   assert.ok(withChuteOnly.ship.dead, 'hit the ground at ' + speed(withChuteOnly).toFixed(1));
   assert.match(withChuteOnly.ship.dead, /Mars/);
@@ -449,6 +449,54 @@ test('docking: close and slow enough and the tug takes over, the ascent vehicle 
   assert.equal(f.craft.length, 0, 'the tug is the ship now');
   assert.ok(f.debris.some(d => d.kind === 'ASCENT'));
   assert.ok(Math.abs(f.fuel[0] - 0.6) < 1e-9, 'the tug\'s fuel carries over');
+});
+
+test('parts come off at any point of the trip, not only when the plan says so', () => {
+  // Out on the way, far from Mars: the lander undocks, and can come back to the tug and be whole again.
+  const f = createFlight(solarSandbox), ship = f.ship;
+  update(f, IDLE, DT);
+  mars.stage(f); update(f, IDLE, DT);
+  assert.equal(ship.cfg, CFG.ENTRY);
+  const tug = f.craft[0];
+  assert.equal(tug.home, 'earth', 'the tug waits round Earth');
+  for (let i = 0; i < 120; i++) update(f, IDLE, DT);
+  assert.equal(f.m.dock, null, 'undocking does not dock again at once');
+  Object.assign(ship, { x: tug.x + 50, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
+  Object.assign(ship, { x: tug.x + 22, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
+  assert.ok(f.m.dock, 'the lander docks with the tug');
+  for (let i = 0; i < 600 && f.m.dock; i++) update(f, IDLE, DT);
+  assert.equal(ship.cfg, CFG.STACK);
+  assert.equal(f.craft.length, 0); assert.equal(f.debris.length, 0);
+  // Shield, then descent stage, in space.
+  mars.stage(f); mars.stage(f); assert.equal(ship.cfg, CFG.LANDER);
+  mars.stage(f); assert.equal(ship.cfg, CFG.ASCENT);
+  assert.deepEqual(f.debris.map(d => d.kind), ['SHIELD', 'DESCENT']);
+  update(f, IDLE, DT);
+  // And the capsule leaves the tug wherever it is.
+  const g = createFlight(marsLanding);
+  g.ship.cfg = CFG.TUG; update(g, IDLE, DT); mars.stage(g);
+  assert.equal(g.ship.cfg, CFG.CM);
+  assert.match(g.flashText, /no engine/);
+  assert.match(mars.goal(g, g.system.near(g.ship.x, g.ship.y)), /does not lead home/);
+});
+
+test('undocking the lander on a path into the air says that the tug will burn', () => {
+  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
+  f.ship.vx = m.vx + (f.ship.vx - m.vx) * 0.9; f.ship.vy = m.vy + (f.ship.vy - m.vy) * 0.9;
+  update(f, IDLE, DT); mars.stage(f);
+  assert.match(f.flashText, /tug is on a path into the air/);
+});
+
+test('the ascent vehicle stands on the descent stage on Mars, and on the ground without it', () => {
+  const f = createFlight(marsReturn), bottom = () => altitude(f);
+  update(f, IDLE, DT); mars.stage(f);
+  for (let i = 0; i < 60; i++) update(f, IDLE, DT);
+  assert.ok(Math.abs(bottom() - 2.6) < 0.05, 'on the platform: ' + bottom());
+  const g = createFlight(marsLanding), m = g.system.at(0).body('mars');
+  Object.assign(g.ship, { cfg: CFG.ASCENT, x: m.x, y: m.y + MARS_R + 5.2, vx: m.vx, vy: m.vy - 2, ang: Math.PI / 2 });
+  for (let i = 0; i < 60; i++) update(g, IDLE, DT);
+  assert.equal(g.ship.landed, 'mars');
+  assert.ok(Math.abs(altitude(g)) < 0.05, 'on the ground: ' + altitude(g));
 });
 
 test('too fast does not dock', () => {

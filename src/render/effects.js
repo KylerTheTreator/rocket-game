@@ -47,6 +47,16 @@ export function drawAirEffects(f) {
   ctx.restore();
 }
 
+// The fire round another craft or a dropped part that is burning up (o.fire, set in flight.js).
+export function drawFireOn(o, s) {
+  if (!(o.fire > 0.02)) return;
+  const fx = s * Math.max(0.2, o.half / 25);
+  ctx.save();
+  ctx.translate(SX(o.x), SY(o.y)); ctx.rotate(Math.atan2(-o.airVy, o.airVx)); ctx.scale(fx, fx);
+  drawFireball(o.fire);
+  ctx.restore();
+}
+
 // A soft vapour cone streaming back from the craft, built from nested layers so its edges stay soft.
 const windWhite = a => 'rgba(235,245,255,' + Math.max(0, a).toFixed(3) + ')';
 function drawWind(k) {

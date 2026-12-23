@@ -30,6 +30,7 @@ Variants are cheap: spread an existing level and override what differs. That is 
 | `locked(f)` | Every frame: return true to ignore the player's controls (cutscenes) |
 | `onTouchdown(f, body)` | When the ship touches the ground slowly enough not to crash |
 | `onCraftLanded(f, craft)` | When another craft in `f.craft` touches the ground |
+| `onCraftBurned(f, craft)` | When another craft has burned up in the air (it is already gone from `f.craft`) |
 | `update(f, dt)` | Every frame while the ship is intact, after the physics. `dt` is real time |
 | `onPlayerZoom(f)` | When the player zooms (so a cutscene stops zooming for them) |
 | `status(f, near)` | `[text, colour]` to replace the usual flight status, or nothing to keep it |
@@ -58,18 +59,22 @@ satellite; list the parent first), `minPx` (draw as a dot with a label when the 
 tinier than this on screen), and `atmosphere({ surface })` (ground density as a fraction of
 Earth's, for thin air). A system takes `maxRingPx` (stop drawing an orbit ring that is
 too large to look like a circle) and `indirect` (near a body, cancel the pulls its fixed track ignores, so
-only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). A `heat` block on a configuration may set `v0`, `v1`, `rhoGlow`
-and `rhoWind` to move where the glow and the wind begin. See `src/worlds/solar-system.js` and
+only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). An atmosphere's `heat` says how
+hot that air is (`scale`), at which speeds heating and fire begin and reach full strength (`v0`, `v1`), at which
+density the fire and the wind show (`rhoGlow`, `rhoWind`) and how embers fly; left out, it is Earth's. A
+vehicle's `heating` (`q`, `glow`, `rate`) then says how much of that each configuration takes, and
+`debrisHeating` does the same for dropped parts. Everything heats: the ship, `f.craft` and `f.debris`. See `src/worlds/solar-system.js` and
 `src/levels/mars/mars.js` for all of it in use.
 
 ## Flight state the hooks can use
 
-`f.ship` (`x, y, vx, vy, ang, cfg, chute, heatH, landed, dead`), `f.fuel[tank]`, `f.craft`
-(other craft: `{ id, name, home, x, y, vx, vy, ang, cfg, half, drag, color, pathColor, ring }`),
+`f.ship` (`x, y, vx, vy, ang, cfg, chute, heatH, landed, dead, stand`), `f.fuel[tank]`, `f.craft`
+(other craft: `{ id, name, home, x, y, vx, vy, ang, cfg, half, color, pathColor, ring }`),
 `f.debris`, `f.system` (`f.system.at(f.t).body('moon')` for where a body is now), `f.pred`
 (the predicted path, see `src/engine/predict.js`), `f.cam`, `f.t`, `f.done`, `f.m`.
 
-Helpers in `src/engine/flight.js`: `flash`, `die`, `setWarp`, `addDebris`, `fixDebris`,
+Helpers in `src/engine/flight.js`: `flash`, `die`, `setWarp`,
+`dropBottom` (drop the bottom part of the ship at any time; on the ground the rest stands on it), `addDebris`, `fixDebris`,
 `findCraft`, `removeCraft`, `shipConfig`, `shipHalf`. In `src/engine/camera.js`: `setFocus`,
 `closeUp` (move in close for a cutscene).
 

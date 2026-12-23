@@ -3,7 +3,7 @@ import { ctx, W, H, useCamera } from './view.js';
 import { drawStars, drawBodies } from './world.js';
 import { drawDebris, drawOtherCraft, drawShip } from './craft.js';
 import { drawShipPath } from './paths.js';
-import { drawParticles, drawAirEffects } from './effects.js';
+import { drawParticles, drawAirEffects, drawFireOn } from './effects.js';
 import { drawHud } from './hud.js';
 
 export function drawScene(f, topBox) {
@@ -22,6 +22,8 @@ export function drawScene(f, topBox) {
   if (f.pred) drawShipPath(f);
   ctx.globalCompositeOperation = 'lighter';
   drawParticles(f);
+  for (const o of f.craft) drawFireOn(o, f.cam.s);
+  for (const o of f.debris) if (!o.fixed) drawFireOn(o, f.cam.s);
   drawAirEffects(f);
   ctx.globalCompositeOperation = 'source-over';
   if (!f.ship.dead) drawShip(f);

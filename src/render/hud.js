@@ -40,12 +40,12 @@ export function drawHud(f, topBox) {
   const r = Math.hypot(px, py), v = Math.hypot(ux, uy);
   const alt = r - near.radius - half;
   // A short panel: speed, altitude, and only what matters right now (what the level adds, the
-  // fuel of the stage that is burning, heat while it is building).
+  // fuel of the stage that is burning), and always the heat bar.
   const x0 = 14 + Math.max(0, W - topBox.right - 10), pw = 150;
   const tank = shipConfig(f).tank;
   const extra = level.hudStats?.(f) ?? [];
   const showFuel = !rules.unlimitedFuel && tank >= 0 && !ship.dead;
-  const showHeat = ship.heatH > 0.01;
+  const showHeat = !ship.dead;
   let y = topBox.top;   // the buttons already start below the fade iOS draws under the status bar
   ctx.fillStyle = 'rgba(5,7,15,.6)';
   ctx.fillRect(x0 - 8, y - 6, pw + 16, 56 + 18 * extra.length + (showFuel ? 26 : 0) + (showHeat ? 26 : 0));
@@ -57,8 +57,8 @@ export function drawHud(f, topBox) {
     ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.fillText(value, x0 + pw, y);
     y += big ? 27 : 18;
   };
-  const gauge = (name, frac, color) => {
-    ctx.font = '12px ' + FONT; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.7)';
+  const gauge = (name, frac, color, warn) => {
+    ctx.font = '12px ' + FONT; ctx.textAlign = 'left'; ctx.fillStyle = warn ? color : 'rgba(255,255,255,.7)';
     ctx.fillText(name, x0, y);
     bar(x0, y + 16, pw, frac, color);
     y += 26;
@@ -67,7 +67,7 @@ export function drawHud(f, topBox) {
   stat('Altitude', f.level.kilometres ? distance(alt) : Math.round(alt) + ' m', false);
   for (const [name, value] of extra) stat(name, value, false);
   if (showFuel) gauge(f.vehicle.tanks[tank].name + ' fuel', f.fuel[tank], f.fuel[tank] > 0.25 ? '#8df0a8' : '#ff8f8f');
-  if (showHeat) gauge('Heat', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166');
+  if (showHeat) gauge('Heat', ship.heatH, ship.heatH > 0.6 ? '#ff6b3d' : '#ffd166', ship.heatH > 0.6);
   ctx.textAlign = 'left';
 
   // Goal and flight status
@@ -89,7 +89,7 @@ export function drawHud(f, topBox) {
   if (ship.dead) {
     centre('Mission failed', H * 0.32, '600 24px ' + FONT, '#ff8f8f');
     centre(ship.dead, H * 0.32 + 34, '15px ' + FONT, '#fff');
-    centre('Press Reset to try again', H * 0.32 + 58, '13px ' + FONT, 'rgba(255,255,255,.75)');
+    centre('Restart is in the menu', H * 0.32 + 58, '13px ' + FONT, 'rgba(255,255,255,.75)');
   } else if (f.done) {
     const [title, line] = level.endText(f);
     centre(title, H * 0.32, '600 24px ' + FONT, '#8df0a8');
