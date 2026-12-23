@@ -18,7 +18,6 @@ export function attachControls(app, doc, win) {
     recenter: f => recenter(f),
     stage: f => f.level.stage(f),
     chute: f => openChute(f),
-    reset: () => app.restart(),
     menu: () => app.setMenu(true),
     mgExit: () => app.exitMinigame(),
   };
@@ -36,7 +35,7 @@ export function attachControls(app, doc, win) {
   }
   // Tapped buttons: act as soon as they are touched.
   const TAPS = { warpUp: 'warpUp', warpDown: 'warpDown', cam: 'cam', focus: 'focus', recenter: 'recenter',
-                 reset: 'reset', menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
+                 menuBtn: 'menu', stage: 'stage', chute: 'chute', mgExit: 'mgExit' };
   for (const [id, name] of Object.entries(TAPS)) $(id).addEventListener('pointerdown', e => { e.preventDefault(); act(name); });
 
   // In a minigame the whole screen is one button (tap or Space), and the flight's controls are off.
@@ -58,7 +57,6 @@ export function attachControls(app, doc, win) {
     else if (e.key === 'f' || e.key === 'F') act('cam');
     else if (e.key === 'm' || e.key === 'M') act('focus');
     else if (e.key === 'c' || e.key === 'C') act('recenter');
-    else if (e.key === 'r' || e.key === 'R') act('reset');
   });
   win.addEventListener('keyup', e => { if (KEYS[e.key]) input[KEYS[e.key]] = false; if (app.minigame) mgUp(); });
   win.addEventListener('blur', () => { input.left = input.right = input.thrust = false; });
@@ -112,7 +110,7 @@ export function createButtonSync(doc) {
     const chuteOk = !ship.dead && !f.done && !!cfg.chute && ship.chute === 0;
     set('chute', 'off', chuteOk, (el, ok) => el.classList.toggle('off', !ok));
     // Lit up while it is safe to open: in the air and slow enough.
-    const lit = chuteOk && Math.hypot(ship.vx, ship.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
+    const lit = chuteOk && Math.hypot(f.air.vx, f.air.vy) < cfg.chute.maxSpeed && airAt(f.system.at(f.t), ship.x, ship.y, shipHalf(f)).rho > 0;
     set('chute', 'on', lit, (el, on) => el.classList.toggle('on', on));
     set('warpLabel', 'html', f.warps[f.warp] + '&times;', (el, h) => { el.innerHTML = h; });
     set('cam', 'text', f.cam.free ? 'Cam: Free' : 'Cam: Follow', (el, t) => { el.textContent = t; });

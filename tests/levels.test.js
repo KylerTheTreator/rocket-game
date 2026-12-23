@@ -19,9 +19,9 @@ for (const level of LEVELS) {
     const v = level.vehicle;
     assert.equal(typeof v.draw, 'function');
     v.configs.forEach((c, i) => {
-      for (const key of ['len', 'halfWidth', 'flame', 'drag']) assert.equal(typeof c[key], 'number', `config ${i} ${key}`);
+      for (const key of ['len', 'halfWidth', 'flame']) assert.equal(typeof c[key], 'number', `config ${i} ${key}`);
       assert.ok(c.tank >= -1 && c.tank < v.tanks.length, `config ${i} tank`);
-      assert.equal(typeof c.heating.rate, 'number', `config ${i} heating`);
+      for (const key of ['nose', 'limit']) assert.equal(typeof c.heating[key], 'number', `config ${i} heating ${key}`);
       assert.equal(typeof c.action, 'string', `config ${i} action`);
     });
     const sys = level.world();
@@ -58,6 +58,47 @@ test('the menu has a card for every level, and a card starts its level', () => {
   dom.fire(cards[1].id, 'click');
   assert.equal(app.level, LEVELS[1]);
   assert.equal(app.menuOpen, false);
-  dom.fire('reset', 'pointerdown');
-  assert.equal(app.level, LEVELS[1], 'Reset restarts the same level');
+});
+
+test('the menu offers Continue and Restart once a mission has started, and Restart asks first', () => {
+  const dom = fakeDom();
+  const app = createApp(dom.document, dom.window);
+  const shown = id => dom.el(id).style.display !== 'none';
+  dom.fire('menuBtn', 'pointerdown');
+  assert.equal(shown('resume'), false, 'nothing to continue before a mission is picked');
+  const cards = dom.el('menu').children;
+  dom.fire(cards.find(c => c.dataset.level === LEVELS[1].id).id, 'click');
+  for (let i = 0; i < 30; i++) app.step(1 / 60);
+  const flight = app.flight, t = flight.t;
+
+  // Menu, then Continue: the same flight carries on.
+  dom.fire('menuBtn', 'pointerdown');
+  assert.equal(app.menuOpen, true);
+  assert.ok(shown('resume') && shown('restart') && !shown('sure'));
+  app.step(1 / 60);
+  assert.equal(flight.t, t, 'the flight waits while the menu is open');
+  dom.fire('continue', 'click');
+  assert.equal(app.menuOpen, false);
+  assert.equal(app.flight, flight);
+
+  // Restart asks first; Cancel keeps the flight.
+  dom.fire('menuBtn', 'pointerdown');
+  dom.fire('restart', 'click');
+  assert.ok(shown('sure') && !shown('restart'));
+  assert.equal(app.flight, flight);
+  dom.fire('sureNo', 'click');
+  assert.ok(!shown('sure') && shown('restart'));
+  assert.equal(app.flight, flight);
+
+  // Yes starts the same level over.
+  dom.fire('restart', 'click');
+  dom.fire('sureYes', 'click');
+  assert.notEqual(app.flight, flight);
+  assert.equal(app.level, LEVELS[1]);
+  assert.equal(app.flight.t, 0);
+  assert.equal(app.menuOpen, false);
+
+  // Opening the menu again shows Restart, not the question.
+  dom.fire('menuBtn', 'pointerdown');
+  assert.ok(shown('restart') && !shown('sure'));
 });

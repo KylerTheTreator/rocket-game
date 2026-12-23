@@ -30,6 +30,7 @@ Variants are cheap: spread an existing level and override what differs. That is 
 | `locked(f)` | Every frame: return true to ignore the player's controls (cutscenes) |
 | `onTouchdown(f, body)` | When the ship touches the ground slowly enough not to crash |
 | `onCraftLanded(f, craft)` | When another craft in `f.craft` touches the ground |
+| `onCraftBurned(f, craft)` | When another craft has burned up in the air (it is already gone from `f.craft`) |
 | `update(f, dt)` | Every frame while the ship is intact, after the physics. `dt` is real time |
 | `onPlayerZoom(f)` | When the player zooms (so a cutscene stops zooming for them) |
 | `status(f, near)` | `[text, colour]` to replace the usual flight status, or nothing to keep it |
@@ -47,7 +48,7 @@ Left out, a level behaves exactly as Apollo does. The Mars levels set these:
 
 | Field | Effect |
 |---|---|
-| `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet |
+| `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet. Past that cap, when the ship, the other craft and loose debris are all on safe orbits (clear of air, well inside a planet's Hill radius), everything coasts on exact ellipses (`src/engine/rails.js`), up to 8 × the ship's orbital period in warp |
 | `zoomMin` | How far the player may zoom out (default `0.012`; a solar system needs about `1e-5`) |
 | `fitFocus` | Switching focus to a body zooms to fit that body's orbit, and Recenter returns to the follow zoom |
 | `kilometres` | The altitude reads in km once it passes 10,000 m |
@@ -57,18 +58,22 @@ Bodies in a world take a few more optional fields: `orbit.around: 'earth'` (a mo
 satellite; list the parent first), `minPx` (draw as a dot with a label when the body would be
 tinier than this on screen), and `atmosphere({ surface })` (ground density as a fraction of
 Earth's, for thin air). A system takes `maxRingPx` (stop drawing an orbit ring that is
-too large to look like a circle). A `heat` block on a configuration may set `v0`, `v1`, `rhoGlow`
-and `rhoWind` to move where the glow and the wind begin. See `src/worlds/solar-system.js` and
+too large to look like a circle) and `indirect` (near a body, cancel the pulls its fixed track ignores, so
+only their tide is left; without it, a planet's pull on a craft orbiting another planet slowly wrecks the orbit, see `src/engine/physics.js`). Heating follows the real rule (`heatFlux`, `skinTemperature` in
+`src/engine/physics.js`); an atmosphere may set `sound`, the speed in m/s below which nothing heats. A
+vehicle's `heating` (`nose`: how blunt, `limit`: the temperature in K that destroys it) is set per configuration, and
+`debrisHeating` for dropped parts. Everything heats: the ship, `f.craft` and `f.debris`. See `src/worlds/solar-system.js` and
 `src/levels/mars/mars.js` for all of it in use.
 
 ## Flight state the hooks can use
 
-`f.ship` (`x, y, vx, vy, ang, cfg, chute, heatH, landed, dead`), `f.fuel[tank]`, `f.craft`
-(other craft: `{ id, name, home, x, y, vx, vy, ang, cfg, half, drag, color, pathColor, ring }`),
+`f.ship` (`x, y, vx, vy, ang, cfg, chute, heatH, landed, dead, stand`), `f.fuel[tank]`, `f.craft`
+(other craft: `{ id, name, home, x, y, vx, vy, ang, cfg, half, color, pathColor, ring }`),
 `f.debris`, `f.system` (`f.system.at(f.t).body('moon')` for where a body is now), `f.pred`
 (the predicted path, see `src/engine/predict.js`), `f.cam`, `f.t`, `f.done`, `f.m`.
 
-Helpers in `src/engine/flight.js`: `flash`, `die`, `setWarp`, `addDebris`, `fixDebris`,
+Helpers in `src/engine/flight.js`: `flash`, `die`, `setWarp`,
+`dropBottom` (drop the bottom part of the ship at any time; on the ground the rest stands on it), `addDebris`, `fixDebris`,
 `findCraft`, `removeCraft`, `shipConfig`, `shipHalf`. In `src/engine/camera.js`: `setFocus`,
 `closeUp` (move in close for a cutscene).
 

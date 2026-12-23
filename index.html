@@ -19,6 +19,14 @@
 <canvas id="c"></canvas>
 <div id="menu">
   <h1>Rocket Game</h1>
+  <div id="resume" style="display:none">
+    <div class="card" id="continue"><b>Continue</b><span id="continueText"></span></div>
+    <div class="card" id="restart"><b>Restart</b><span>Start this mission over from the beginning</span></div>
+    <div class="card sure" id="sure" style="display:none">
+      <b>Start over?</b><span>This flight will be lost.</span>
+      <div class="choices"><div class="choice" id="sureYes">Yes, restart</div><div class="choice" id="sureNo">Cancel</div></div>
+    </div>
+  </div>
   <p>Choose a mission</p>
 </div>
 <div id="top">
@@ -30,7 +38,6 @@
   <div class="btn" id="cam">Cam: Follow</div>
   <div class="btn" id="focus">Focus: Earth</div>
   <div id="endRow">
-    <div class="btn" id="reset">Reset</div>
     <div class="btn" id="menuBtn">Menu</div>
   </div>
   <div class="btn" id="recenter" style="display:none">Recenter</div>

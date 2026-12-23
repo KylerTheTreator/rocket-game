@@ -5,7 +5,7 @@ import { viewport } from './engine/camera.js';
 import { setContext, setSize } from './render/view.js';
 import { drawScene } from './render/scene.js';
 import { attachControls, createButtonSync } from './ui/controls.js';
-import { buildMenu } from './ui/menu.js';
+import { buildMenu, attachResume } from './ui/menu.js';
 import { LEVELS } from './levels/index.js';
 import { MINIGAMES } from './minigames/index.js';
 
@@ -19,6 +19,7 @@ export function createApp(doc, win) {
     flight: null,
     input: { left: false, right: false, thrust: false },
     menuOpen: true,
+    inProgress: false,   // a mission has been started, so the menu offers Continue and Restart
     // A minigame takes over the screen while it runs, and the flight waits. { def, g, onDone }
     minigame: null,
     mgInput: { pressed: false, held: false },
@@ -28,6 +29,7 @@ export function createApp(doc, win) {
     setMenu(open) {
       app.menuOpen = open;
       doc.body.classList.toggle('menu', open);
+      if (open) syncResume();
       const input = app.input;
       input.left = input.right = input.thrust = false;
     },
@@ -89,7 +91,8 @@ export function createApp(doc, win) {
   resize();
 
   attachControls(app, doc, win);
-  buildMenu(doc, LEVELS, level => { app.start(level); app.setMenu(false); },
+  const syncResume = attachResume(doc, app);
+  buildMenu(doc, LEVELS, level => { app.start(level); app.inProgress = true; app.setMenu(false); },
             MINIGAMES, def => { app.startMinigame(def); app.setMenu(false); });
   app.start(LEVELS[0]);   // shown behind the menu
   return app;

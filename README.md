@@ -37,6 +37,7 @@ src/engine/           everything that isn't about a particular mission
   system.js             a planet and its moons, moving on their orbits
   physics.js            gravity, air, the integrator, ground contact
   predict.js            the coasting path, with its high and low points and impacts
+  rails.js              coasting on an exact ellipse at high warp, when an orbit is safe
   flight.js             one attempt at a level: ship, fuel, heat, crashes, each frame's update
   camera.js             follow and free views, focus, zoom, turning to the ground
 src/worlds/           places to fly: Earth and the Moon, the Sun and Mars, their look and surfaces

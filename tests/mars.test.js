@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { createFlight, update, openChute, shipHalf } from '../src/engine/flight.js';
 import { nextFocus } from '../src/engine/camera.js';
 import { predict } from '../src/engine/predict.js';
+import { coast } from '../src/engine/rails.js';
 import { dynamicTime, atmosphere, density } from '../src/engine/physics.js';
 import { createSolarSystem, departureBurn, captureBurn, returnBurn, MARS_R, SUN_MU, EARTH_ORBIT, HOHMANN_LEAD, RETURN_LEAD, RETURN_BURN_POINT, TRANSFER_TIME } from '../src/worlds/solar-system.js';
 import { EARTH_R, EARTH_MU } from '../src/worlds/earth-moon.js';
 import { ARES, CFG } from '../src/vehicles/ares.js';
+import { isLand } from '../src/worlds/earth-map.js';
 import { mars, marsLanding, marsReturn, solarSandbox } from '../src/levels/mars/mars.js';
 
 const DT = 1 / 60;
@@ -195,10 +197,10 @@ function descend(fly) {
 }
 
 test('the way down: heat shield, parachute, drop the shield, brake, land', () => {
-  let chute = false, shield = false, glow = 0;
+  let chute = false, shield = false, hot = 0;
   const f = descend(f => {
-    glow = Math.max(glow, f.heat);
-    if (!chute && speed(f) < 30 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
+    hot = Math.max(hot, f.temp); assert.ok(f.heat < 0.3, 'no big fireball at Mars');
+    if (!chute && speed(f) < 55 && altitude(f) < 150) { openChute(f); chute = f.ship.chute === 1; }
     if (chute && !shield && altitude(f) < 60) { mars.stage(f); shield = true; }
     if (shield) {
       f.ship.ang = Math.atan2(f.ship.y - f.system.body('mars').y, f.ship.x - f.system.body('mars').x);
@@ -210,14 +212,14 @@ test('the way down: heat shield, parachute, drop the shield, brake, land', () =>
   assert.ok(f.m.marsLanded && f.m.flagAt !== undefined, 'the flag goes up');
   assert.equal(f.done, false, 'the trip is not over until you are home');
   assert.equal(f.ship.cfg, CFG.LANDER);
-  assert.ok(glow > 0.5, 'the entry glows: ' + glow);
+  assert.ok(hot > 700, 'the heat shield gets hot enough to glow: ' + hot);
   assert.ok(f.fuel[1] > 0.1, 'fuel left');
 });
 
 test('the parachute alone is not enough, and neither is falling without one', () => {
   let chute = false;
   const withChuteOnly = descend(f => {
-    if (!chute && speed(f) < 30 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
+    if (!chute && speed(f) < 55 && altitude(f) < 250) { openChute(f); chute = f.ship.chute === 1; }
   });
   assert.ok(withChuteOnly.ship.dead, 'hit the ground at ' + speed(withChuteOnly).toFixed(1));
   assert.match(withChuteOnly.ship.dead, /Mars/);
@@ -238,14 +240,113 @@ test('warp comes down near a planet and goes up far from everything', () => {
   const f = createFlight(solarSandbox);
   f.warp = f.warps.length - 1;
   update(f, IDLE, DT);
-  assert.ok(f.warps[f.warp] <= 5 * dynamicTime(f.system, f.ship.x, f.ship.y), 'in orbit: ' + f.warps[f.warp]);
-  assert.ok(f.warps[f.warp] <= 100);
+  // In a safe orbit it coasts on rails, which allows more, but still not all of it.
+  const period = 2 * Math.PI * Math.sqrt(Math.hypot(f.ship.x - f.system.body('earth').x, f.ship.y - f.system.body('earth').y) ** 3 / EARTH_MU);
+  assert.ok(f.warps[f.warp] <= 8 * period, 'in orbit: ' + f.warps[f.warp]);
+  assert.ok(f.warps[f.warp] < f.warps[f.warps.length - 1]);
+  // Thrusting, it is back to stepping through every pull.
+  update(f, { left: false, right: false, thrust: true }, DT);
+  update(f, IDLE, DT);
+  f.warp = f.warps.length - 1;
+  update(f, { left: false, right: false, thrust: true }, DT);
+  assert.equal(f.warp, 0, 'firing the engine stops the warp');
   // Out at Earth's distance from the Sun, away from everything but the Sun.
   const g = createFlight(solarSandbox);
   Object.assign(g.ship, { x: -1e6, y: 0, vx: 0, vy: -Math.sqrt(SUN_MU / 1e6) });
   g.warp = g.warps.length - 1;
   update(g, IDLE, DT);
   assert.equal(g.warp, g.warps.length - 1, 'full warp in deep space');
+});
+
+test('a low Mars orbit stays put while you wait for Earth, and the wait goes quickly on rails', () => {
+  const f = createFlight(marsLanding), ship = f.ship;
+  update(f, IDLE, DT);
+  const alt = () => { const m = f.system.at(f.t).body('mars'); return Math.hypot(ship.x - m.x, ship.y - m.y) - MARS_R; };
+  let lo = 1e9, hi = 0, top = 0;
+  for (let i = 0; i < 2000 && f.t < 25000; i++) {
+    f.warp = f.warps.length - 1; update(f, IDLE, DT);
+    lo = Math.min(lo, alt()); hi = Math.max(hi, alt()); top = Math.max(top, f.warps[f.warp]);
+  }
+  assert.ok(f.t >= 25000, 'longer than the wait for Earth in 2000 frames: ' + f.t.toFixed(0));
+  assert.ok(top >= 1000, 'on rails: ' + top);
+  assert.ok(hi - lo < 2, 'the orbit holds: ' + lo.toFixed(1) + '..' + hi.toFixed(1));
+});
+
+test('without rails, at ordinary warp, a low Mars orbit still stays put: Earth\'s pull is balanced', () => {
+  const f = createFlight(marsLanding), ship = f.ship;
+  update(f, IDLE, DT);
+  const alt = () => { const m = f.system.at(f.t).body('mars'); return Math.hypot(ship.x - m.x, ship.y - m.y) - MARS_R; };
+  let lo = 1e9, hi = 0;
+  f.warp = f.warps.indexOf(100);
+  for (let i = 0; i < 1200; i++) { update(f, IDLE, DT); lo = Math.min(lo, alt()); hi = Math.max(hi, alt()); }
+  assert.ok(f.t > 1900, 'about 12 orbits (unbalanced, it would be swinging by 100 m): ' + f.t.toFixed(0));
+  assert.ok(hi - lo < 2, 'the orbit holds: ' + lo.toFixed(1) + '..' + hi.toFixed(1));
+});
+
+test('high Mars orbits are still pulled about by the Sun\'s tide, and the highest are lost', () => {
+  const swing = k => {
+    const f = createFlight(solarSandbox); f.hasThrusted = true;
+    const m = f.system.at(f.t).body('mars'), r = k * MARS_R, v = Math.sqrt(m.mu / r), t0 = f.t;
+    Object.assign(f.ship, { x: m.x + r, y: m.y, vx: m.vx, vy: m.vy + v, landed: null });
+    let lo = 1e9, hi = 0;
+    while (f.t - t0 < 8000) {
+      f.warp = f.warps.length - 1; update(f, IDLE, DT);
+      const b = f.system.at(f.t).body('mars'), d = Math.hypot(f.ship.x - b.x, f.ship.y - b.y) / MARS_R;
+      lo = Math.min(lo, d); hi = Math.max(hi, d);
+    }
+    return hi / lo;
+  };
+  assert.ok(swing(2) < 1.001, 'low: steady');
+  assert.ok(swing(10) > 1.3, 'at 10 Mars radii it swings');
+  assert.ok(swing(15) > 5, 'at 15 it is pulled away');
+});
+
+test('coasting on rails follows the ellipse exactly', () => {
+  const mu = 1e6, s0 = { x: 900, y: 0, vx: 0, vy: 1.2 * Math.sqrt(mu / 900) };   // an ellipse, starting at its near point
+  const a = 1 / (2 / 900 - s0.vy ** 2 / mu), period = 2 * Math.PI * Math.sqrt(a ** 3 / mu);
+  const s = { ...s0 }; coast(s, mu, period);
+  assert.ok(Math.hypot(s.x - s0.x, s.y - s0.y) < 1e-6, 'back where it started after one orbit');
+  const one = { ...s0 }; coast(one, mu, 0.37 * period); coast(one, mu, 0.21 * period);
+  const two = { ...s0 }; coast(two, mu, 0.58 * period);
+  assert.ok(Math.hypot(one.x - two.x, one.y - two.y) < 1e-6, 'two steps make one');
+  // The far point and the speed there, from the conserved energy and angular momentum.
+  const far = { ...s0 }; coast(far, mu, period / 2);
+  assert.ok(Math.abs(Math.hypot(far.x, far.y) - (2 * a - 900)) < 1e-6);
+  assert.ok(Math.abs(Math.hypot(far.vx, far.vy) * (2 * a - 900) - 900 * s0.vy) < 1e-6);
+  // And it agrees with stepping through the same single pull.
+  const step = { ...s0 }, n = 20000, h = 0.58 * period / n;
+  const acc = (x, y) => { const r = Math.hypot(x, y); return [-mu * x / r ** 3, -mu * y / r ** 3]; };
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = acc(step.x, step.y); step.vx += ax * h / 2; step.vy += ay * h / 2;
+    step.x += step.vx * h; step.y += step.vy * h;
+    const [bx, by] = acc(step.x, step.y); step.vx += bx * h / 2; step.vy += by * h / 2;
+  }
+  assert.ok(Math.hypot(step.x - two.x, step.y - two.y) < 0.5, 'matches stepping: ' + Math.hypot(step.x - two.x, step.y - two.y));
+});
+
+test('waiting on the ground for the way home goes quickly too: the lander rides along with Mars, the tug coasts above', () => {
+  const f = createFlight(marsReturn), ship = f.ship;
+  update(f, IDLE, DT);
+  assert.equal(ship.landed, 'mars');
+  const tug = f.craft.find(c => c.id === 'csm');
+  const on = () => { const m = f.system.at(f.t).body('mars'); return [ship.x - m.x, ship.y - m.y]; }, start = on();
+  let top = 0;
+  for (let i = 0; i < 600; i++) { f.warp = f.warps.length - 1; update(f, IDLE, DT); top = Math.max(top, f.warps[f.warp]); }
+  assert.ok(top >= 1000, 'on rails: ' + top);
+  assert.equal(ship.dead, null);
+  assert.equal(ship.landed, 'mars');
+  assert.ok(Math.hypot(on()[0] - start[0], on()[1] - start[1]) < 0.5, 'still where it landed');
+  const m = f.system.at(f.t).body('mars'), alt = Math.hypot(tug.x - m.x, tug.y - m.y) - MARS_R;
+  assert.ok(alt > 300 && alt < 500, 'the tug is still in orbit: ' + alt.toFixed(0));
+  assert.ok(f.t > 5000, 'a long wait: ' + f.t.toFixed(0));
+});
+
+test('no rails through air: an orbit dipping into Mars\'s air is stepped, at a warp that lets it be watched', () => {
+  const f = createFlight(solarSandbox); f.hasThrusted = true;
+  const m = f.system.at(f.t).body('mars'), r = MARS_R + 1500, v = Math.sqrt(m.mu * 2 * (MARS_R + 250) / (r * (r + MARS_R + 250)));
+  Object.assign(f.ship, { x: m.x + r, y: m.y, vx: m.vx, vy: m.vy + v, landed: null });   // the near point is in the air
+  f.warp = f.warps.length - 1; update(f, IDLE, DT);
+  assert.ok(f.warps[f.warp] <= 5 * dynamicTime(f.system, f.ship.x, f.ship.y), 'stepped: ' + f.warps[f.warp]);
 });
 
 test('a ship on a circle round the Sun stays on it at the fastest warp', () => {
@@ -274,12 +375,7 @@ test('the flames, wind and chute follow the craft\'s motion through Mars\'s air,
   update(f, IDLE, DT);
   assert.ok(Math.abs(f.air.vx) < 1 && Math.abs(f.air.vy + 35) < 2, 'through the air: ' + f.air.vx + ', ' + f.air.vy);
   assert.ok(Math.hypot(f.air.bx, f.air.by) > 40, 'the air itself moves with Mars');
-  assert.ok(f.heat > 0, 'and it glows');
-  // The embers are left in the air, so they drift with Mars rather than fly off at 338 m/s.
-  for (let i = 0; i < 30; i++) update(f, IDLE, DT);
-  const sparks = f.particles.filter(p => p.spark);
-  assert.ok(sparks.length > 0);
-  for (const p of sparks) assert.ok(Math.hypot(p.vx - m.vx, p.vy - m.vy) < 80, 'ember speed in the air');
+  assert.ok(f.wind > 0, 'and there is wind');
 });
 
 // ---------- the station, the way up, the way home ----------
@@ -350,6 +446,54 @@ test('docking: close and slow enough and the tug takes over, the ascent vehicle 
   assert.ok(Math.abs(f.fuel[0] - 0.6) < 1e-9, 'the tug\'s fuel carries over');
 });
 
+test('parts come off at any point of the trip, not only when the plan says so', () => {
+  // Out on the way, far from Mars: the lander undocks, and can come back to the tug and be whole again.
+  const f = createFlight(solarSandbox), ship = f.ship;
+  update(f, IDLE, DT);
+  mars.stage(f); update(f, IDLE, DT);
+  assert.equal(ship.cfg, CFG.ENTRY);
+  const tug = f.craft[0];
+  assert.equal(tug.home, 'earth', 'the tug waits round Earth');
+  for (let i = 0; i < 120; i++) update(f, IDLE, DT);
+  assert.equal(f.m.dock, null, 'undocking does not dock again at once');
+  Object.assign(ship, { x: tug.x + 50, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
+  Object.assign(ship, { x: tug.x + 22, y: tug.y, vx: tug.vx, vy: tug.vy }); update(f, IDLE, DT);
+  assert.ok(f.m.dock, 'the lander docks with the tug');
+  for (let i = 0; i < 600 && f.m.dock; i++) update(f, IDLE, DT);
+  assert.equal(ship.cfg, CFG.STACK);
+  assert.equal(f.craft.length, 0); assert.equal(f.debris.length, 0);
+  // Shield, then descent stage, in space.
+  mars.stage(f); mars.stage(f); assert.equal(ship.cfg, CFG.LANDER);
+  mars.stage(f); assert.equal(ship.cfg, CFG.ASCENT);
+  assert.deepEqual(f.debris.map(d => d.kind), ['SHIELD', 'DESCENT']);
+  update(f, IDLE, DT);
+  // And the capsule leaves the tug wherever it is.
+  const g = createFlight(marsLanding);
+  g.ship.cfg = CFG.TUG; update(g, IDLE, DT); mars.stage(g);
+  assert.equal(g.ship.cfg, CFG.CM);
+  assert.match(g.flashText, /no engine/);
+  assert.match(mars.goal(g, g.system.near(g.ship.x, g.ship.y)), /does not lead home/);
+});
+
+test('undocking the lander on a path into the air says that the tug will burn', () => {
+  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
+  f.ship.vx = m.vx + (f.ship.vx - m.vx) * 0.9; f.ship.vy = m.vy + (f.ship.vy - m.vy) * 0.9;
+  update(f, IDLE, DT); mars.stage(f);
+  assert.match(f.flashText, /tug is on a path into the air/);
+});
+
+test('the ascent vehicle stands on the descent stage on Mars, and on the ground without it', () => {
+  const f = createFlight(marsReturn), bottom = () => altitude(f);
+  update(f, IDLE, DT); mars.stage(f);
+  for (let i = 0; i < 60; i++) update(f, IDLE, DT);
+  assert.ok(Math.abs(bottom() - 2.6) < 0.05, 'on the platform: ' + bottom());
+  const g = createFlight(marsLanding), m = g.system.at(0).body('mars');
+  Object.assign(g.ship, { cfg: CFG.ASCENT, x: m.x, y: m.y + MARS_R + 5.2, vx: m.vx, vy: m.vy - 2, ang: Math.PI / 2 });
+  for (let i = 0; i < 60; i++) update(g, IDLE, DT);
+  assert.equal(g.ship.landed, 'mars');
+  assert.ok(Math.abs(altitude(g)) < 0.05, 'on the ground: ' + altitude(g));
+});
+
 test('too fast does not dock', () => {
   const f = createFlight(marsReturn), ship = f.ship;
   update(f, IDLE, DT); mars.stage(f); update(f, IDLE, DT);
@@ -396,6 +540,19 @@ test('the way home: the burn at the stated moment meets Earth, and the capsule s
   mars.stage(f); update(f, IDLE, DT);
   assert.equal(ship.cfg, CFG.CM, 'the capsule is cast off the tug');
   assert.ok(f.debris.some(d => d.kind === 'TUG'));
+  // Aim for the sea, as the player does when told the capsule is coming down on land: small pushes
+  // along the path move the splash point round the globe. Where it comes down unaimed is down to
+  // chance (the trip's timing moves it tens of degrees), so aim well clear of the coast.
+  const seaAround = a => !isLand(a) && !isLand(a + 0.26) && !isLand(a - 0.26);
+  let aimed = false;
+  for (let i = 0; i < 800 && !aimed; i++) {
+    update(f, IDLE, 1e-6);
+    const imp = f.pred.at.earth.impact;
+    aimed = !!imp && seaAround(Math.atan2(imp.rel.earth.y, imp.rel.earth.x));
+    const ev = [ship.vx - eb().vx, ship.vy - eb().vy], k = (imp ? 0.03 : -0.03) / Math.hypot(...ev);
+    if (!aimed) { ship.vx += ev[0] * k; ship.vy += ev[1] * k; }
+  }
+  assert.ok(aimed, 'the splash point can be moved to the sea');
   let chute = false;
   for (let i = 0; i < 60 * 600 && !ship.dead && !f.m.splash; i++) {
     const ev = [ship.vx - eb().vx, ship.vy - eb().vy]; ship.ang = Math.atan2(ev[1], ev[0]) + Math.PI;
@@ -442,17 +599,4 @@ test('the station is scenery: no focus stop, no marker', () => {
   for (let i = 0; i < f.system.bodies.length + 2; i++) { nextFocus(f); ids.push(f.cam.focus); }
   assert.ok(!ids.includes('station'));
   assert.equal(f.craft.find(c => c.id === 'station').marker, false);
-});
-
-test('Mars embers are thrown back fast and in the right direction', () => {
-  const f = createFlight(marsLanding), m = f.system.at(0).body('mars');
-  Object.assign(f.ship, { cfg: CFG.ENTRY, x: m.x, y: m.y + MARS_R + 150, vx: m.vx + 30, vy: m.vy - 20, ang: Math.PI / 2, landed: null });
-  for (let i = 0; i < 40; i++) update(f, IDLE, DT);
-  const sparks = f.particles.filter(p => p.spark);
-  assert.ok(sparks.length > 5);
-  const vx = f.ship.vx - m.vx, vy = f.ship.vy - m.vy, v = Math.hypot(vx, vy);
-  for (const p of sparks) {
-    const along = ((p.vx - f.ship.vx) * vx + (p.vy - f.ship.vy) * vy) / v;
-    assert.ok(along < -0.7 * v, 'every ember streams back from the craft: ' + (along / v).toFixed(2));
-  }
 });

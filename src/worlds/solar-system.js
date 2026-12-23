@@ -29,6 +29,7 @@ export const MARS_R = 0.532 * EARTH_R;
 export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.71 m/s^2
 export const MARS_AIR = 300;                        // height of Mars's thin atmosphere
 export const MARS_AIR_DENSITY = 0.016;              // at the ground, compared with Earth's
+const MARS_SOUND = 17.5;                            // m/s: sound is 0.7 times as fast in Mars's air as in Earth's
 
 // Mars is this far ahead of Earth (round the Sun) at the start, unless the level says otherwise.
 const DEFAULT_LEAD = 52 * Math.PI / 180;
@@ -60,14 +61,15 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const mars = {
     id: 'mars', name: 'Mars', groundName: 'Mars',
     radius: MARS_R, mu: MARS_MU, safeLanding: 6,
-    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR / 5, surface: MARS_AIR_DENSITY, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
+    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR / 5, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
     orbit: { distance: MARS_ORBIT, phase: marsLead },
     minPx: 3.5, dot: '#e0663a',
     art: { draw: drawMars },
   };
   // predK: the same fraction of the local dynamical time per prediction step as Earth and the
-  // Moon have, so a low Earth orbit is drawn as smoothly as in Apollo.
-  return createSystem({ primary: sun, satellites: [earth, moon, mars], escapeRadius: 3 * MARS_ORBIT, predK: 0.00495, maxRingPx: 3000 });
+  // Moon have, so a low Earth orbit is drawn as smoothly as in Apollo. indirect: Earth's pull
+  // would otherwise drag a Mars orbit into the ground while you wait for the way home (physics.js).
+  return createSystem({ primary: sun, satellites: [earth, moon, mars], escapeRadius: 3 * MARS_ORBIT, predK: 0.00495, maxRingPx: 3000, indirect: true });
 }
 
 // ---------- the cheapest trip, as numbers the levels and tests can use ----------

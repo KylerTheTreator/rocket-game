@@ -1,12 +1,22 @@
 // Gravity, air, integration and ground contact for any planetary system (see system.js).
 
-export const G0 = 9.81;   // m/s^2: Earth's surface gravity, the yardstick for drag and thrust
+import { clamp01 } from '../lib/math.js';
+
+export const G0 = 9.81;   // m/s^2: Earth's surface gravity
+
+// How strongly the air slows a craft: slowdown (m/s^2) = DRAG * density * speed^2. It is the same
+// for every craft, ship, other craft and dropped part alike (the player's choice: one number to
+// tune); only an open parachute has its own, larger one. Set by the speed at which a craft falls
+// steadily near Earth's ground: drag then equals its weight.
+const FALL_SPEED = 25;    // m/s
+export const DRAG = G0 / (FALL_SPEED * FALL_SPEED);
 
 // An atmosphere: how high it reaches, the height over which density falls by a factor e, and
 // how it looks (tint: 'r,g,b' of the haze; rim: colour of the line drawn at its edge). surface
 // is the density at the ground compared with Earth's: 1 for Earth, 0.016 for Mars's thin air.
-export function atmosphere({ height, scaleHeight, tint, rim, surface = 1 }) {
-  return { height, scaleHeight, tint, rim, surface, top: Math.exp(-height / scaleHeight) };
+// sound: the speed (m/s) from which a craft pushes a hot shock wave ahead of it (see heatFlux).
+export function atmosphere({ height, scaleHeight, tint, rim, surface = 1, sound = FALL_SPEED }) {
+  return { height, scaleHeight, tint, rim, surface, sound, top: Math.exp(-height / scaleHeight) };
 }
 
 // Air density at height h, as a fraction of Earth's at the ground: atm.surface at the ground, an
@@ -15,6 +25,31 @@ export function density(atm, h) {
   if (h >= atm.height) return 0;
   if (h < 0) h = 0;
   return (Math.exp(-h / atm.scaleHeight) - atm.top) / (1 - atm.top) * atm.surface;
+}
+
+// ---------- heating ----------
+// The heat a fast craft takes from the air, by the engineers' rule for real entries (Sutton and
+// Graves): flux = K * sqrt(density / nose radius) * speed^3, in W/m^2, all in real units. The planets
+// here are shrunk so that every orbital speed, at Earth and at Mars alike, is 1/80 of the real
+// one, so speeds are multiplied back by 80 first.
+const HEAT_K = 1.74e-4, REAL_SPEED = 80, SEA_LEVEL = 1.225;   // SEA_LEVEL: kg/m^3, the air at Earth's ground
+const RADIATE = 0.85 * 5.67e-8;   // W/m^2/K^4: hot skin sheds heat by glowing, this times its temperature^4
+export const COLD = 290;          // K: a craft that is not being heated
+// The rule is for speeds far above sound. Slower than sound there is no shock wave and no such heat; in between
+// it comes in smoothly. In reality things fall at about the speed of sound, so that is what Earth's is here.
+export function heatFlux(atm, rho, v, nose = 1) {
+  if (v <= atm.sound) return 0;
+  const real = v * REAL_SPEED;
+  return HEAT_K * Math.sqrt(rho * SEA_LEVEL / nose) * real * real * real * (1 - (atm.sound / v) ** 2);
+}
+// The skin temperature (K) after `seconds` under a flux, from temperature T. It heads for the
+// temperature at which it glows away as much as it takes in, the slower the thicker the skin.
+const SKIN = 600;                 // J/m^2/K: how much heat it takes to warm the skin
+const WARM_MAX = 350;             // K/s: the most it can change, so there is time to see it and act
+export function skinTemperature(T, flux, seconds) {
+  const settle = Math.pow(flux / RADIATE + COLD ** 4, 0.25);
+  const rate = RADIATE * (settle ** 4 - T ** 4) / SKIN, step = rate / (1 + Math.abs(rate) / WARM_MAX) * seconds;
+  return step > 0 ? Math.min(settle, T + step) : Math.max(settle, T + step);
 }
 
 const NO_AIR = Object.freeze({ body: null, r: 0, rho: 0 });
@@ -40,7 +75,7 @@ export function dynamicTime(sys, x, y) {
 
 // Acceleration on a craft at (x, y) moving at (vx, vy): every body's gravity (inverse square),
 // air drag (k * density * v^2, against the motion through the air) and thrust (tx, ty).
-// k is the craft's drag strength and half its half-length (its bottom meets the air first).
+// k is the drag strength (DRAG, or an open parachute's) and half its half-length (its bottom meets the air first).
 // The result is left in A, to keep the integrator free of allocations.
 const A = { x: 0, y: 0 };
 function accel(sys, x, y, vx, vy, tx, ty, t, k, half) {
@@ -51,6 +86,7 @@ function accel(sys, x, y, vx, vy, tx, ty, t, k, half) {
     const b = bodies[i], dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy), g = -b.mu / (d * d * d);
     ax += g * dx; ay += g * dy;
   }
+  if (sys.indirect) { balance(sys, x, y); ax += A.x; ay += A.y; }
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i];
     if (!b.atmosphere) continue;
@@ -59,6 +95,35 @@ function accel(sys, x, y, vx, vy, tx, ty, t, k, half) {
     ax -= dr * rvx; ay -= dr * rvy;
   }
   A.x = ax + tx; A.y = ay + ty;
+}
+
+// The bodies move on fixed tracks, and a planet's track feels only the body it circles: Mars
+// takes no notice of Earth. A craft near Mars feels Earth's pull all the same, and that pull,
+// with nothing balancing it, would stretch every orbit round Mars until it hit the ground. In
+// reality Earth pulls on Mars too, almost as hard. So near a body (inside its sphere of
+// influence) take away the pull that the bodies its track ignores have on the body itself:
+// only their tide on the craft is left. Just outside the sphere this fades out, so there is no
+// sudden change in the pull; past that the craft is back in the plain view of the primary.
+// The result is left in A.
+const BALANCE_EDGE = 1.3;   // the fade ends at this many sphere-of-influence radii
+function balance(sys, x, y) {
+  let host = null, best = Infinity;
+  for (const b of sys.satellites) {
+    if (b.soi < best && Math.hypot(x - b.x, y - b.y) < b.soi * BALANCE_EDGE) { host = b; best = b.soi; }
+  }
+  A.x = 0; A.y = 0;
+  if (!host) return;
+  const w = clamp01((BALANCE_EDGE - Math.hypot(x - host.x, y - host.y) / host.soi) / (BALANCE_EDGE - 1));
+  pullsOn(host, w);
+  if (host.parent !== sys.primary) pullsOn(host.parent, 1 - w);
+}
+// Add, weighted, minus the pull on body h of every body its track ignores.
+function pullsOn(h, weight) {
+  if (weight <= 0) return;
+  for (const b of h.ignores) {
+    const dx = h.x - b.x, dy = h.y - b.y, d = Math.hypot(dx, dy), g = weight * b.mu / (d * d * d);
+    A.x += g * dx; A.y += g * dy;
+  }
 }
 
 // One fourth-order Runge-Kutta step of length dt for s = { x, y, vx, vy }, from time t.

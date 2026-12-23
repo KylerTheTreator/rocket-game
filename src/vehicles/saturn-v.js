@@ -5,13 +5,11 @@
 //   configs      what the player is flying at each step, in order. Each one has:
 //                  len, halfWidth   size in metres (the wind is fitted to it)
 //                  tank, flame      which tank feeds the engine (-1: none) and the flame's width
-//                  drag             drag strength (see DRAG_* below)
-//                  heating          how it heats in the air: { q, glow, rate }
+//                  heating          how it heats in the air: { nose, limit } (see BARE_HEATING below)
 //                  action           the label of the Stage button, '' when it does nothing
 //                  footHalf         landers: half the width of the feet
 //                  chute            with a parachute: { maxSpeed, drag }
-//                  predictDrag      optional: drag to draw the path with, if not its own
-//   debrisDrag   drag of dropped parts
+//   debrisHeating   how dropped parts heat
 //   parts        drawings of the parts that can be dropped, by name
 //   draw(cfg, flame)   draws configuration cfg nose-up about its centre
 import { G0 } from '../engine/physics.js';
@@ -19,23 +17,23 @@ import { ctx, box } from '../render/view.js';
 import { drawFlame } from '../render/sprites.js';
 import { partS1, partS2, partS3, partSM, partCM, partLMD, partLMA } from './saturn-v-parts.js';
 
-// Drag strength, set by the speed at which drag equals weight at sea level.
-export const DRAG_STACK = G0 / (60 * 60);   // rocket stages: terminal velocity 60 m/s
-export const DRAG_CAPSULE = G0 / (17 * 17); // blunt capsule: 17 m/s
-export const DRAG_CHUTE = G0 / (5 * 5);     // capsule under parachute: 5 m/s
+// The capsule's parachute: it holds it to 3.5 m/s near Earth's ground, and rips off if opened above
+// maxSpeed. (Without one every craft has the same drag: DRAG in engine/physics.js.)
+export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 
-// Bare stages heat up fast; the capsule's heat shield takes far more. The capsule's extra drag
-// slows it high up in thin air, so its heating is scaled up to keep reentry fiery.
-const STAGE_HEATING = { q: 1, glow: 1, rate: 1 / 60000 };
-const SHIELD_HEATING = { q: 2.5, glow: 1.6, rate: 1 / 200000 };
+// Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
+// less) and limit the skin temperature (K) that destroys it. Bare craft are aluminium, which melts
+// at 930 K. A heat shield chars and carries the heat away, so it stands far more.
+export const BARE_HEATING = { nose: 1, limit: 930 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 4200 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };
 
-const stage = { drag: DRAG_STACK, heating: STAGE_HEATING };
+const stage = { heating: BARE_HEATING };
 export const SATURN_V = {
   tanks: [
-    { name: 'Stage 1', thrust: 16, dv: 80 },
+    { name: 'Stage 1', thrust: 16, dv: 100 },
     { name: 'Stage 2', thrust: 14, dv: 75 },
     { name: 'Stage 3', thrust: 10, dv: 75 },
     { name: 'Service module', thrust: 6, dv: 34 },
@@ -49,12 +47,11 @@ export const SATURN_V = {
     { ...stage, id: 'csm-lm', len: 19, halfWidth: 3.25, tank: 3, flame: 3, action: 'Undock lander' },   // command/service module + lander
     { ...stage, id: 'lm', len: 6, halfWidth: 2.4, tank: 4, flame: 1.5, action: 'Drop descent stage', footHalf: 3.8 },   // whole lander
     { ...stage, id: 'lm-ascent', len: 3.3, halfWidth: 2, tank: 5, flame: 1.2, action: '', footHalf: 1.9 },
-    { ...stage, id: 'csm', len: 13, halfWidth: 3.25, tank: 3, flame: 3, action: 'Release capsule', predictDrag: DRAG_CAPSULE },
-    { id: 'cm', len: 5, halfWidth: 3.25, tank: -1, flame: 0, action: '', drag: DRAG_CAPSULE, heating: SHIELD_HEATING,
-      chute: { maxSpeed: 40, drag: DRAG_CHUTE } },   // the capsule
+    { ...stage, id: 'csm', len: 13, halfWidth: 3.25, tank: 3, flame: 3, action: 'Release capsule' },
+    { id: 'cm', len: 5, halfWidth: 3.25, tank: -1, flame: 0, action: '', heating: SHIELD_HEATING, chute: EARTH_CHUTE },   // the capsule
   ],
-  debrisDrag: DRAG_STACK,
-  parts: { S1: partS1, S2: partS2, S3: partS3, SM: y => partSM(y, true), LMD: partLMD, LMA: partLMA },
+  debrisHeating: BARE_HEATING,
+  parts: { S1: partS1, S2: partS2, S3: partS3, SM: y => partSM(y, true), LMD: partLMD, LMA: partLMA, LM: y => { partLMD(y); partLMA(y - 2.7); } },
   draw: drawSaturnV,
 };
 

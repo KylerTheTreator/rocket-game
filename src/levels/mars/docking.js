@@ -1,12 +1,14 @@
 // The docking with the waiting tug and command module in orbit round Mars, played out by itself
 // once the ascent vehicle is close enough and slow enough. 3 s to swing round and close nose to
 // nose, a pause while the crew move across, then the ascent vehicle is cast off and the tug is the
-// craft you fly. The same scene as Apollo's (src/levels/apollo/scenes.js), for this ship.
+// craft you fly. (Undocked too early? The lander can come back too: still in its heat shield it
+// stays on the tug, whole again; without the shield it can't enter the air any more, so it is cast
+// off.) The same scene as Apollo's (src/levels/apollo/scenes.js), for this ship.
 import { ctx, SX, SY } from '../../render/view.js';
 import { wrapAngle } from '../../lib/math.js';
 import { closeUp } from '../../engine/camera.js';
 import { addDebris, flash, shipHalf, removeCraft } from '../../engine/flight.js';
-import { ASCENT_LEN, DESCENT_LEN } from '../../vehicles/ares.js';
+import { CFG, ARES } from '../../vehicles/ares.js';
 
 export const DOCK_LEN = 3;   // seconds to close up
 
@@ -24,12 +26,12 @@ export function updateDocking(f, tug, dt) {
   const turnBy = wrapAngle(tug.ang + Math.PI - dock.a0);
   Object.assign(ship, { x: tug.x + dock.ox + (cx * off - dock.ox) * k, y: tug.y + dock.oy + (cy * off - dock.oy) * k,
                         vx: tug.vx, vy: tug.vy, ang: dock.a0 + turnBy * k, landed: null });
-  if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash(f, 'Docked. Time to go home.'); }
+  if (!dock.latched && dock.t >= DOCK_LEN) { dock.latched = true; flash(f, ship.cfg === CFG.ENTRY ? 'Docked. The lander is back on the tug.' : 'Docked. Time to go home.'); }
   if (dock.t >= DOCK_LEN + 1.8) {
-    // The ascent vehicle is cast off: its visible part sits above the empty height of the descent stage.
-    const ax = Math.cos(ship.ang), ay = Math.sin(ship.ang), mid = (DESCENT_LEN) / 2;
-    addDebris(f, 'ASCENT', ASCENT_LEN, ship.x + ax * mid, ship.y + ay * mid, null);
-    Object.assign(ship, { x: tug.x, y: tug.y, vx: tug.vx, vy: tug.vy, ang: tug.ang, cfg: tug.cfg, landed: null });
+    const whole = ship.cfg === CFG.ENTRY, cfg = whole ? CFG.STACK : tug.cfg;
+    if (!whole) addDebris(f, ship.cfg === CFG.ASCENT ? 'ASCENT' : 'LANDER', 2 * shipHalf(f), ship.x, ship.y, null);
+    const ahead = ARES.configs[cfg].len / 2 - tug.half;   // the middle of the craft moves forward if it got longer
+    Object.assign(ship, { x: tug.x + cx * ahead, y: tug.y + cy * ahead, vx: tug.vx, vy: tug.vy, ang: tug.ang, cfg, landed: null, chute: 0 });
     if (!dock.pinched && f.cam.zoom > dock.zoom0) f.cam.zoomBack = dock.zoom0;
     removeCraft(f, tug);
     f.pred = null; f.m.dock = null;

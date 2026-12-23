@@ -19,7 +19,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #stage, #chute { right: calc(114px + env(safe-area-inset-right)); width: 96px; }
 #stage { bottom: calc(72px + env(safe-area-inset-bottom)); }
 #chute { bottom: calc(24px + env(safe-area-inset-bottom)); }
-#top { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+#top { position: fixed; top: calc(28px + env(safe-area-inset-top));   /* below the fade iOS draws under the status bar */ right: calc(10px + env(safe-area-inset-right));
        display: flex; flex-direction: column; gap: 8px; align-items: stretch; width: 112px; }
 #top .btn { position: static; border-radius: 18px; height: 36px; font-size: 14px; }
 #warpRow { display: flex; align-items: center; gap: 4px; }
@@ -27,8 +27,24 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #warpLabel { flex: 1; text-align: center; font-size: 14px; }
 #endRow { display: flex; gap: 4px; }
 #endRow .btn { flex: 1; min-width: 0; }
+/* The menu scrolls when there are more cards than screen. The empty ::before and ::after share the spare
+   room, which centres a short menu without cutting off the top of a long one. */
 #menu { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
-        justify-content: center; gap: 12px; padding: 20px; box-sizing: border-box; background: rgba(5,7,15,.86); }
+        gap: 12px; box-sizing: border-box; background: rgba(5,7,15,.86);
+        padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+        overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
+#menu::before, #menu::after { content: ""; flex: 1 0 0; }
+#menu > * { flex: none; }
+#resume { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); }
+#resume .card { width: 100%; }
+#resume #continue { border-color: rgba(141,240,168,.8); background: rgba(141,240,168,.14); }
+.sure { cursor: default; }
+.sure:active { background: rgba(255,255,255,.08); }
+.choices { display: flex; gap: 10px; margin-top: 10px; }
+.choice { flex: 1; text-align: center; padding: 10px 0; border-radius: 10px; cursor: pointer; font-size: 15px;
+          border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.1); -webkit-tap-highlight-color: transparent; }
+.choice:active { background: rgba(255,255,255,.3); }
+#sureYes { border-color: rgba(255,120,120,.9); background: rgba(255,90,90,.22); }
 body:not(.menu) #menu { display: none; }
 body.menu .btn, body.menu #top { visibility: hidden; }
 #menu h1 { margin: 0; font-size: 28px; font-weight: 600; }
@@ -41,6 +57,6 @@ body.menu .btn, body.menu #top { visibility: hidden; }
 
 /* During a minigame the flight's buttons are hidden; Exit shows only when it was started from the menu. */
 body.minigame .btn, body.minigame #top { visibility: hidden; }
-#mgExit { display: none; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 64px; }
+#mgExit { display: none; top: calc(28px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 64px; }
 body.minigame.standalone #mgExit { display: flex; visibility: visible; }
 #menu .section { margin: 10px 0 0; font-size: 14px; color: rgba(255,255,255,.7); }

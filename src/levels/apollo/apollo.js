@@ -1,11 +1,11 @@
 // Apollo: fly a Saturn V to the Moon, land, walk, get back to the command module, and bring
 // the crew home to a splashdown in the sea. Also its two variants: starting on the Moon for the
 // second half only, and a sandbox with endless fuel where nothing breaks.
-import { SATURN_V, CFG, DRAG_STACK } from '../../vehicles/saturn-v.js';
+import { SATURN_V, CFG } from '../../vehicles/saturn-v.js';
 import { createEarthMoon } from '../../worlds/earth-moon.js';
 import { isLand } from '../../worlds/earth-map.js';
 import { boulderUnder } from '../../worlds/moon-surface.js';
-import { addDebris, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
+import { dropBottom, die, flash, setWarp, findCraft, removeCraft, shipConfig, shipHalf } from '../../engine/flight.js';
 import { setFocus } from '../../engine/camera.js';
 import { at } from '../../render/view.js';
 import { drawLaunchSite } from './launch-site.js';
@@ -16,12 +16,13 @@ import {
 
 const DOCK_DIST = 10;    // m, centre to centre: the two craft all but touch
 const DOCK_SPEED = 5;    // m/s relative
+const DOCK_ARMED = 25;   // m: docking can start once the two have been this far apart, so undocking doesn't dock again at once
 const MODULE_COLOR = '#8df0a8';
 
 // The command module, waiting in orbit while the lander is away.
 function commandModule(state) {
   return { id: 'csm', name: 'Module', home: 'moon', cfg: CFG.CSM, half: SATURN_V.configs[CFG.CSM].len / 2,
-           drag: DRAG_STACK, color: MODULE_COLOR, pathColor: 'rgba(140,240,170,.7)', ring: DOCK_DIST, pred: null, ...state };
+           color: MODULE_COLOR, pathColor: 'rgba(140,240,170,.7)', ring: DOCK_DIST, pred: null, ...state };
 }
 
 // ---------- starts ----------
@@ -49,34 +50,29 @@ function startOnMoon(f) {
 }
 
 // ---------- the Stage button ----------
-// Drop the spent part, or undock the lander, depending on where we are.
+// Drop the bottom part, or undock the lander: whenever the player likes, spent or not, in space or
+// on the ground (what is left then stands on the dropped part). The one thing that can't be done
+// is undocking the lander on the ground: it rides upside down on the nose of the command module.
 function stage(f) {
   const ship = f.ship, m = f.m;
   if (ship.dead || f.done || m.eva || m.back || m.dock) return;
-  const c = ship.cfg, len = SATURN_V.configs[c].len, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
-  if (ship.landed && c !== CFG.LM && SATURN_V.configs[c].action) { flash(f, 'Lift off first.'); return; }
-  const drop = (kind, partLen, next) => {
-    // The dropped part is the bottom partLen of the stack; the rest keeps flying.
-    const off = -len / 2 + partLen / 2;
-    addDebris(f, kind, partLen, ship.x + ax * off, ship.y + ay * off, c === CFG.LM ? ship.landed : null);
-    ship.x += ax * partLen / 2; ship.y += ay * partLen / 2;
-    ship.cfg = next;
-  };
-  if (c === CFG.STACK) drop('S1', 17, CFG.S2);
-  else if (c === CFG.S2) drop('S2', 11, CFG.S3);
-  else if (c === CFG.S3) drop('S3', 11, CFG.CSM_LM);
+  const c = ship.cfg, ax = Math.cos(ship.ang), ay = Math.sin(ship.ang);
+  if (c === CFG.STACK) dropBottom(f, 'S1', 17, CFG.S2);
+  else if (c === CFG.S2) dropBottom(f, 'S2', 11, CFG.S3);
+  else if (c === CFG.S3) dropBottom(f, 'S3', 11, CFG.CSM_LM);
   else if (c === CFG.CSM_LM) {
+    if (ship.landed) { flash(f, 'The lander can only undock in flight.'); return; }
     // The lander rides nose-to-nose on the command module, so it leaves flipped around.
     // Neither craft gets a push, so the path you set up is the path you keep.
-    f.craft.push(commandModule({ x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx, vy: ship.vy, ang: ship.ang }));
+    f.craft.push(commandModule({ x: ship.x - ax * 3, y: ship.y - ay * 3, vx: ship.vx, vy: ship.vy, ang: ship.ang, heatH: ship.heatH,
+                                 home: f.system.at(f.t).near(ship.x, ship.y).id }));
     ship.x += ax * 6.5; ship.y += ay * 6.5;
     ship.ang += Math.PI; ship.cfg = CFG.LM; m.dockArmed = false;
     flash(f, 'Lander undocked. The command module waits in orbit.');
   }
-  else if (c === CFG.LM) drop('LMD', 2.7, CFG.LM_ASCENT);   // the descent stage stays on the Moon as the launch platform
-  else if (c === CFG.CSM) drop('SM', 8, CFG.CM);
+  else if (c === CFG.LM) dropBottom(f, 'LMD', 2.7, CFG.LM_ASCENT);   // on the Moon the descent stage is the launch platform
+  else if (c === CFG.CSM) dropBottom(f, 'SM', 8, CFG.CM);
   else return;
-  if (ship.landed && c !== CFG.LM) ship.landed = null;
   f.pred = null;
 }
 
@@ -99,13 +95,15 @@ function onCraftLanded(f, craft) {
   die(f, 'The command module crashed', false);
 }
 
+function onCraftBurned(f) { die(f, 'The command module burned up in the air', false); }
+
 function update(f, dt) {
   const ship = f.ship, m = f.m, csm = findCraft(f, 'csm');
   // Rendezvous: the lander only has to get close to the command module, slowly. Once close and
   // slow enough, the docking plays out by itself.
   if (csm && !ship.dead) {
     const d = Math.hypot(ship.x - csm.x, ship.y - csm.y), rv = Math.hypot(ship.vx - csm.vx, ship.vy - csm.vy);
-    if (!m.dockArmed) { if (d > 150) m.dockArmed = true; }
+    if (!m.dockArmed) { if (d > DOCK_ARMED) m.dockArmed = true; }
     else if (d < 120 && f.warp > 1) setWarp(f, 1);   // the target is small: no fast-forwarding past it
     else if (!m.dock && d < DOCK_DIST && rv < DOCK_SPEED) { startDocking(f, csm); setWarp(f, 0); }
   }
@@ -213,7 +211,7 @@ export const apollo = {
   intro: ['Hold ▲ to fire the engine.', 'Drop each stage when its fuel runs out.'],
   start: startOnPad,
   locked: f => !!(f.m.eva || f.m.back || f.m.dock),
-  stage, onTouchdown, onCraftLanded, update, onPlayerZoom, minigame, onMinigameDone,
+  stage, onTouchdown, onCraftLanded, onCraftBurned, update, onPlayerZoom, minigame, onMinigameDone,
   goal, status, hudStats, endText,
   drawOnBody, drawShip, drawOverShip,
 };
