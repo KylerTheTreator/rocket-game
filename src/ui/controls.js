@@ -58,7 +58,7 @@ export function attachControls(app, doc, win) {
   const mgUp = () => { app.mgInput.held = false; };
 
   win.addEventListener('keydown', e => {
-    if (app.menuOpen) return;
+    if (app.menuOpen || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
     if (app.minigame) {
       if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { if (!e.repeat) mgDown(); e.preventDefault(); }
       return;

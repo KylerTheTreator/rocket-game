@@ -16,7 +16,7 @@ export function attachResume(doc, app) {
   };
 }
 
-export function buildMenu(doc, levels, onPick, minigames = [], onPickMinigame = () => {}) {
+export function buildMenu(doc, levels, onPick, minigames = [], onPickMinigame = () => {}, onLab = null) {
   const menu = doc.getElementById('menu');
   const addCard = (item, key, onClick) => {
     const card = doc.createElement('div');
@@ -36,5 +36,11 @@ export function buildMenu(doc, levels, onPick, minigames = [], onPickMinigame = 
     heading.textContent = 'Minigames';
     menu.append(heading);
     for (const game of minigames) addCard(game, 'minigame', onPickMinigame);
+  }
+  if (onLab) {
+    const heading = doc.createElement('p');
+    heading.className = 'section'; heading.textContent = 'Tools';
+    menu.append(heading);
+    addCard({ id: 'lab', title: 'Test lab', blurb: 'Change the game\'s numbers, jump anywhere, and try out re-entries.' }, 'tool', onLab);
   }
 }

@@ -49,6 +49,7 @@ Left out, a level behaves exactly as Apollo does. The Mars levels set these:
 
 | Field | Effect |
 |---|---|
+| `waiting` | For the test lab (`src/lab/`): the craft that waits in orbit for a lander, `{ home, orbit, configs, make }`: the body it circles, how high (m), the configurations it waits for, and a function that makes it from its position and velocity |
 | `warps` | Its own warp ladder, e.g. `[1, 2, 5, ... 5000]`. The engine then also caps warp (and the step size) by the nearest body's dynamical time and by how soon the ship would reach a body, so a trip can run fast without skipping through a planet. Past that cap, when the ship, the other craft and loose debris are all on safe orbits (clear of air, well inside a planet's Hill radius), everything coasts on exact ellipses (`src/engine/rails.js`), up to 8 × the ship's orbital period in warp |
 | `zoomMin` | How far the player may zoom out (default `0.012`; a solar system needs about `1e-5`) |
 | `fitFocus` | Switching focus to a body zooms to fit that body's orbit, and Recenter returns to the follow zoom |

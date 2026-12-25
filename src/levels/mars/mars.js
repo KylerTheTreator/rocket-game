@@ -412,6 +412,7 @@ export const mars = {
   intro: ['Tap Refuel, then Undock.', 'Burn forward when Mars is ahead by the angle shown.'],
   start: startAtEarth,
   locked: f => !!(f.m.docked || f.m.dock),
+  waiting: { home: 'mars', orbit: MARS_PARKING - MARS_R, configs: [CFG.ENTRY, CFG.LANDER, CFG.ASCENT], make: tugCraft },
   stage, stageLabel, onTouchdown, onCraftLanded, onCraftBurned, update, docking, onPlayerZoom,
   goal, status, hudStats, endText, drawShip, drawOverShip,
 };

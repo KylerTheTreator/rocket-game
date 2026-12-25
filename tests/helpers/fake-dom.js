@@ -28,6 +28,7 @@ export function fakeDom({ width = 390, height = 800 } = {}) {
         },
         addEventListener: (ev, fn) => on(id + ':' + ev, fn),
         append(...kids) { this.children.push(...kids); },
+        replaceChildren(...kids) { this.children = kids; },
         getBoundingClientRect: () => ({ top: 57, right: width - 10, bottom: 178, left: width - 122 }),
         getContext: () => ctx,
         setPointerCapture() {},

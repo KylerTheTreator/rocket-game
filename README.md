@@ -45,6 +45,7 @@ src/vehicles/         craft to fly: the Saturn V and Apollo spacecraft, the Ares
 src/levels/           missions; see src/levels/README.md to add one
 src/minigames/        short silly games that take over the screen; see src/minigames/README.md
 src/render/           drawing: the world, craft, paths, air effects, the HUD
+src/lab/              the test lab: tuning the numbers, jumping anywhere, trying re-entries (its panel is src/ui/lab.js)
 src/ui/               on-screen buttons, keys, touch, and the menu
 tests/                node:test suites
 dev/                  preview pages, check scripts and design samples; not part of the game

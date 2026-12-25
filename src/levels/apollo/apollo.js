@@ -205,6 +205,7 @@ export const apollo = {
   intro: ['Hold ▲ to fire the engine.', 'Drop each stage when its fuel runs out.'],
   start: startOnPad,
   locked: f => !!(f.m.eva || f.m.back || f.m.dock),
+  waiting: { home: 'moon', orbit: 112, configs: [CFG.LM, CFG.LM_ASCENT], make: commandModule },
   stage, onTouchdown, onCraftLanded, onCraftBurned, update, docking, onPlayerZoom, minigame, onMinigameDone,
   goal, status, hudStats, endText,
   drawOnBody, drawShip, drawOverShip,

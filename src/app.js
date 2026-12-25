@@ -1,10 +1,11 @@
 // The game as a whole: the page, the level being played, and moving and drawing it each frame.
 // Takes the document and window, so it can also run outside a browser (see tests/).
-import { createFlight, update } from './engine/flight.js';
-import { viewport } from './engine/camera.js';
+import { createFlight, update, shipHalf } from './engine/flight.js';
+import { viewport, updateCamera } from './engine/camera.js';
 import { setContext, setSize } from './render/view.js';
 import { drawScene } from './render/scene.js';
 import { attachControls, createButtonSync } from './ui/controls.js';
+import { createLab } from './ui/lab.js';
 import { buildMenu, attachResume } from './ui/menu.js';
 import { LEVELS } from './levels/index.js';
 import { MINIGAMES } from './minigames/index.js';
@@ -24,7 +25,8 @@ export function createApp(doc, win) {
     minigame: null,
     mgInput: { pressed: false, held: false },
     // Start a level from the beginning.
-    start(level) { app.minigame = null; app.setBody(); app.input.throttle = 1; app.level = level; app.flight = createFlight(level); },
+    start(level) { app.minigame = null; app.setBody(); app.input.throttle = 1; app.level = level; app.flight = createFlight(level); app.lab?.prepare(app.flight); },
+    takeOver(flight) { app.flight = flight; app.input.throttle = 1; app.inProgress = true; },   // carry on with a flight made elsewhere (the test lab)
     restart() { app.start(app.level); },
     setMenu(open) {
       app.menuOpen = open;
@@ -63,6 +65,7 @@ export function createApp(doc, win) {
         if (result) app.endMinigame(result);
         return;
       }
+      if (app.lab.paused) { updateCamera(app.flight, dt, shipHalf(app.flight)); return; }   // looking around still works
       update(app.flight, app.input, dt);
       app.fade = Math.max(0, app.fade - dt * 2);
       // A level can ask for a minigame, e.g. after a Moon walk.
@@ -72,7 +75,7 @@ export function createApp(doc, win) {
     render() {
       const mg = app.minigame;
       if (mg) { mg.def.draw(mg.g, ctx, win.innerWidth, win.innerHeight); return; }
-      syncButtons(app.flight, app.input.throttle); drawScene(app.flight, top.getBoundingClientRect());
+      syncButtons(app.flight, app.input.throttle); drawScene(app.flight, top.getBoundingClientRect()); app.lab.update();
       if (app.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, app.fade)})`; ctx.fillRect(0, 0, win.innerWidth, win.innerHeight); }
     },
   };
@@ -90,10 +93,13 @@ export function createApp(doc, win) {
   win.addEventListener('resize', resize);
   resize();
 
+  app.lab = createLab(app, doc, win);
   attachControls(app, doc, win);
   const syncResume = attachResume(doc, app);
   buildMenu(doc, LEVELS, level => { app.start(level); app.inProgress = true; app.setMenu(false); },
-            MINIGAMES, def => { app.startMinigame(def); app.setMenu(false); });
+            MINIGAMES, def => { app.startMinigame(def); app.setMenu(false); },
+            () => { app.exitMinigame(); app.inProgress = true; app.setMenu(false); app.lab.turn(true); });
   app.start(LEVELS[0]);   // shown behind the menu
+  app.lab.show();
   return app;
 }
