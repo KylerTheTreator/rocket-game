@@ -11,9 +11,10 @@ import { makeBoulders, drawMoon, drawBoulders } from './moon-surface.js';
 export const EARTH_R = 1000;
 export const EARTH_MU = G0 * EARTH_R * EARTH_R;
 export const EARTH_AIR = 455;                 // height of the atmosphere
-export const EARTH_AIR_CUSHION = 80;          // up to here the air is at full density
-export const EARTH_AIR_SCALE = 30 / Math.LN2; // above that it halves every 30 m. Small enough that an
-                                              // orbit can skim the top of the air and only warm up
+export const EARTH_AIR_CUSHION = 80;          // up to here the air thins only a little,
+export const EARTH_AIR_CUSHION_TOP = 0.7;     // to this share of its density at the ground
+export const EARTH_AIR_SCALE = 20 / Math.LN2; // and above that it halves every 20 m. That leaves about a millionth at the
+                                              // top, as real air has at 100 km: an orbit can skim it and only warm up
 export const MOON_R = 0.273 * EARTH_R;
 export const MOON_MU = 1.62 * MOON_R * MOON_R;
 export const MOON_DISTANCE = 7 * EARTH_R;
@@ -23,7 +24,7 @@ export function createEarthMoon() {
   const earth = {
     id: 'earth', name: 'Earth', groundName: 'ground',
     radius: EARTH_R, mu: EARTH_MU, safeLanding: 8,
-    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, cushion: EARTH_AIR_CUSHION, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
+    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, cushion: EARTH_AIR_CUSHION, cushionTop: EARTH_AIR_CUSHION_TOP, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
     art: { draw: (b, sx, sy, s) => drawGlobe(sx, sy, b.radius * s) },
   };
   const moon = {

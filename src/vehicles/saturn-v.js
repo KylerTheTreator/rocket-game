@@ -25,25 +25,27 @@ import { partS1, partS2, partS3, partSM, partCM, partLMD, partLMA } from './satu
 export const EARTH_CHUTE = { maxSpeed: 60, drag: G0 / (3.5 * 3.5) };
 
 // Heating (engine/physics.js): nose is how blunt the front is (its radius in metres; blunter heats
-// less) and limit the skin temperature (K) that destroys it. Bare craft are steel and titanium, which
-// go soft at about this temperature: they can skim thin air, no more. A heat shield chars and carries the heat away, so it stands far more:
-// Apollo's reached about 3,000 K coming home from the Moon.  Here its margin over bare metal is halved, for play.
+// less) and limit the skin temperature (K) that destroys it. Bare craft are
+// aluminium, which melts at about this temperature: they can skim thin air, no more. A heat shield chars and carries
+// the heat away, so it stands far more. (Apollo's reached about 3,000 K coming home from the Moon; here the shield
+// gives out sooner, and the air heats less.)
 // skin is how much heat it takes to warm the outside (J/m^2/K): thick metal warms slowly, the face of a shield at once.
-export const BARE_HEATING = { nose: 1, limit: 1350, skin: 3000 };
-export const SHIELD_HEATING = { nose: 4.7, limit: 2275, skin: 500 };
+export const BARE_HEATING = { nose: 1, limit: 900, skin: 3000 };
+export const SHIELD_HEATING = { nose: 4.7, limit: 2400, skin: 500 };
 
 // The configurations by name, for the rules that depend on them.
 export const CFG = { STACK: 0, S2: 1, S3: 2, CSM_LM: 3, LM: 4, LM_ASCENT: 5, CSM: 6, CM: 7 };
 
 const stage = { heating: BARE_HEATING };
 export const SATURN_V = {
-  // Weight ratios and the upper stages' starting push are the real Saturn V's. Stage 1 lifts off at 1.07 times its
-  // weight (really 1.17) and needs a big tank to push through the thick air at the bottom. The burns take about 16,
-  // 6 and 6 s. A stage that pushes less than 9.81 cannot leave the ground until it has burned off some fuel.
+  // Stage 1 lifts off at 1.17 times its weight, like the real Saturn V, and stages 2 and 3 start at 0.87 and 0.66
+  // (really 0.8 and 0.65). The weight ratios are smaller than the real 3.4, 3 and 2.7, which build up to 4 g: here no
+  // stage passes 2.3 g. As in reality, stage 1 burns out at about a third of orbital speed, just above the thick
+  // air, and stage 2 nearly reaches orbit. Full burns take 10, 9 and 8 s.
   tanks: [
-    { name: 'Stage 1', thrust: 10.5, dv: 300, ratio: 3.4 },
-    { name: 'Stage 2', thrust: 7.7, dv: 75, ratio: 3 },
-    { name: 'Stage 3', thrust: 6.2, dv: 56, ratio: 2.7 },
+    { name: 'Stage 1', thrust: 11.5, dv: 155, ratio: 1.9 },
+    { name: 'Stage 2', thrust: 8.5, dv: 95, ratio: 1.8 },
+    { name: 'Stage 3', thrust: 6.5, dv: 65, ratio: 1.8 },
     { name: 'Service module', thrust: 6, dv: 34, ratio: 1.6 },
     { name: 'Lander descent', thrust: 5, dv: 48 },   // throttled down as it lightens, like the real one
     { name: 'Lander ascent', thrust: 5, dv: 50, ratio: 2 },

@@ -64,7 +64,7 @@ test('the heating rule: real numbers, and nothing for a slow craft', () => {
   assert.ok(Math.abs(heatFlux(earth, 0.04, 80) / heatFlux(earth, 0.01, 80) - 2) < 1e-9, 'four times the air, twice the heat');
   assert.ok(heatFlux(earth, 0.1, 80, 4) < heatFlux(earth, 0.1, 80, 1), 'blunt is cooler');
   const settle = v => skinTemperature(COLD, heatFlux(red, 0.003, v), 1e5);
-  assert.ok(settle(36) > 900 && settle(36) < 1200, 'low orbit speed at Mars: ' + settle(36));
+  assert.ok(settle(36) > 750 && settle(36) < 1000, 'low orbit speed at Mars: ' + settle(36));
   assert.ok(Math.abs(skinTemperature(1500, 0, 1e6) - COLD) < 1, 'and it cools down again');
 });
 
@@ -77,14 +77,14 @@ test('aerobraking: the tug can lose speed in Mars\'s high air, and the deeper it
     let peak = 0;
     for (let i = 0; i < 60 * 90 && !ship.dead; i++) {
       step(f); peak = Math.max(peak, ship.heatH);
-      if (i > 60 && Math.hypot(ship.x - m().x, ship.y - m().y) > m().radius + 314) break;
+      if (i > 60 && Math.hypot(ship.x - m().x, ship.y - m().y) > m().radius + 14 + m().atmosphere.height + 1) break;
     }
     return { dead: ship.dead, peak, lost: v0 - Math.hypot(ship.vx - m().vx, ship.vy - m().vy) };
   };
-  const high = pass(0.6), mid = pass(0.35), low = pass(0.25);
+  const high = pass(0.75), mid = pass(0.55), low = pass(0.47);
   assert.ok(!high.dead && high.peak < 0.5 && high.lost < 1, 'high up: safe, but little speed lost');
-  assert.ok(!mid.dead && mid.peak > 0.5 && mid.lost > 1.2, 'lower: ' + JSON.stringify(mid));
-  assert.ok(!low.dead && low.peak > 0.7 && low.lost > 2.2, 'lower still, risky: ' + JSON.stringify(low));
+  assert.ok(!mid.dead && mid.peak > 0.4 && mid.lost > 2.5, 'lower: ' + JSON.stringify(mid));
+  assert.ok(!low.dead && low.peak > 0.65 && low.lost > 6, 'lower still, risky: ' + JSON.stringify(low));
 });
 
 test('in the sandboxes the bar fills and nothing is destroyed', () => {
@@ -132,7 +132,7 @@ test('a launch heats like any other flight: climb out of the thick air first and
     }
     return { dead: ship.dead, peak };
   };
-  const steep = launch(600), flat = launch(80);
+  const steep = launch(600), flat = launch(150);
   assert.equal(steep.dead, null);
   assert.ok(steep.peak < 0.9, 'warm, not close to failing: ' + steep.peak);
   assert.match(flat.dead ?? 'alive', /Burned up/);

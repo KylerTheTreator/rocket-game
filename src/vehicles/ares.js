@@ -36,7 +36,7 @@ export const ARES = {
   tanks: [
     { name: 'Tug', thrust: 3, dv: 110, ratio: 2 },
     { name: 'Descent engine', thrust: 7, dv: 45 },
-    { name: 'Ascent engine', thrust: 7, dv: 120, ratio: 2.7 },
+    { name: 'Ascent engine', thrust: 7, dv: 130, ratio: 2 },
   ],
   configs: [
     { id: 'stack', len: STACK_LEN, halfWidth: 4, tank: 0, flame: 5, heating: BARE_HEATING, action: 'Undock lander' },

@@ -27,7 +27,7 @@ const MAX_DEBRIS = 8;
 // Heating (heatFlux and skinTemperature in physics.js): heatH is how far a craft's skin has warmed
 // from cold to the temperature that destroys it, 0..1. The ship, other craft and dropped parts alike.
 // The air itself lights up, the fireball, only under far more heat than a glowing skin needs: from FIRE_FLUX0, full at FIRE_FLUX1 (W/m^2).
-const FIRE_FLUX0 = 5e5, FIRE_FLUX1 = 3e6;
+const FIRE_FLUX0 = 2.5e5, FIRE_FLUX1 = 1.5e6;
 const EMBERS = { carry: 0.35, spread: 30 };   // the share of the craft's speed embers keep, and their spread (m/s)
 
 export function createFlight(level) {

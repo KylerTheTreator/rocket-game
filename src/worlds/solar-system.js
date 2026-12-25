@@ -18,7 +18,7 @@ import { drawGlobe } from './earth-map.js';
 import { drawMoon, drawBoulders } from './moon-surface.js';
 import { drawSun } from './sun.js';
 import { drawMars } from './mars-surface.js';
-import { EARTH_R, EARTH_MU, EARTH_AIR, EARTH_AIR_SCALE, EARTH_AIR_CUSHION, MOON_R, MOON_MU, MOON_DISTANCE, BOULDERS } from './earth-moon.js';
+import { EARTH_R, EARTH_MU, EARTH_AIR, EARTH_AIR_SCALE, EARTH_AIR_CUSHION, EARTH_AIR_CUSHION_TOP, MOON_R, MOON_MU, MOON_DISTANCE, BOULDERS } from './earth-moon.js';
 
 export const EARTH_ORBIT = 100 * EARTH_R;
 export const SUN_R = EARTH_ORBIT / 22;                       // m
@@ -27,10 +27,10 @@ export const SUN_MU = EARTH_MU / Math.pow(EARTH_SOI / EARTH_ORBIT, 2.5);   // so
 export const MARS_ORBIT = 1.524 * EARTH_ORBIT;
 export const MARS_R = 0.532 * EARTH_R;
 export const MARS_MU = 3.71 * MARS_R * MARS_R;      // real surface gravity, 3.71 m/s^2
-// Mars's thin atmosphere is built like Earth's: a cushion of full density at the bottom, then halving every
-// 30 m. Its top is below the 370 m orbit the ships wait in.
+// Mars's thin atmosphere is built like Earth's: a cushion of thick air at the bottom, then halving every 30 m
+// (Mars's weaker pull lets its air reach higher). Its top is below the 370 m orbit the ships wait in.
 export const MARS_AIR = 340;                        // its height
-const MARS_AIR_CUSHION = 80, MARS_AIR_SCALE = 30 / Math.LN2;
+const MARS_AIR_CUSHION = 80, MARS_AIR_CUSHION_TOP = 0.7, MARS_AIR_SCALE = 30 / Math.LN2;
 export const MARS_AIR_DENSITY = 0.05;               // at the ground, compared with Earth's
 const MARS_SOUND = 17.5;                            // m/s: sound is 0.7 times as fast in Mars's air as in Earth's
 
@@ -48,7 +48,7 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const earth = {
     id: 'earth', name: 'Earth', groundName: 'ground',
     radius: EARTH_R, mu: EARTH_MU, safeLanding: 8,
-    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, cushion: EARTH_AIR_CUSHION, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
+    atmosphere: atmosphere({ height: EARTH_AIR, scaleHeight: EARTH_AIR_SCALE, cushion: EARTH_AIR_CUSHION, cushionTop: EARTH_AIR_CUSHION_TOP, tint: '110,180,255', rim: 'rgba(170,220,255,.85)' }),
     orbit: { distance: EARTH_ORBIT, phase: 0 },
     minPx: 3.5, dot: '#4aa3ff',
     art: { draw: (b, sx, sy, s) => drawGlobe(sx, sy, b.radius * s) },
@@ -64,7 +64,7 @@ export function createSolarSystem({ marsLead = DEFAULT_LEAD } = {}) {
   const mars = {
     id: 'mars', name: 'Mars', groundName: 'Mars',
     radius: MARS_R, mu: MARS_MU, safeLanding: 6,
-    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR_SCALE, cushion: MARS_AIR_CUSHION, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
+    atmosphere: atmosphere({ height: MARS_AIR, scaleHeight: MARS_AIR_SCALE, cushion: MARS_AIR_CUSHION, cushionTop: MARS_AIR_CUSHION_TOP, surface: MARS_AIR_DENSITY, sound: MARS_SOUND, tint: '230,150,110', rim: 'rgba(255,190,150,.8)' }),
     orbit: { distance: MARS_ORBIT, phase: marsLead },
     minPx: 3.5, dot: '#e0663a',
     art: { draw: drawMars },

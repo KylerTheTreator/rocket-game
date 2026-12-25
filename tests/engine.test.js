@@ -33,16 +33,25 @@ test('air is thickest at the ground and ends at the top of the atmosphere', () =
   assert.equal(airAt(planet(false), 0, R + 10, 0).rho, 0, 'no atmosphere, no air');
 });
 
+test('the cushion: the air at the bottom thins only a little, then it halves and halves', () => {
+  const air = atmosphere({ height: 400, scaleHeight: 20 / Math.LN2, cushion: 80, cushionTop: 0.7 });
+  assert.equal(density(air, 0), 1);
+  assert.ok(Math.abs(density(air, 80) - 0.7) < 1e-3);
+  assert.ok(Math.abs(density(air, 100) - 0.35) < 1e-3);
+  assert.equal(density(air, 400), 0);
+  for (let h = 0; h < 400; h += 5) assert.ok(density(air, h + 5) < density(air, h));
+});
+
 test('drag slows a craft moving through air', () => {
   const sys = planet(true), s = { x: 0, y: R + 50, vx: 100, vy: 0 }, h = 1 / 120;
   for (let t = 0; t < 1; t += h) rk4(sys, s, h, 0, 0, t, 9.81 / 3600, 0);
   assert.ok(s.vx < 99);
 });
 
-test('every craft falls steadily at 12 m/s near Earth\'s ground', () => {
+test('every craft falls steadily at 14 m/s near Earth\'s ground', () => {
   const sys = planet(true), v = 17, s = { x: 0, y: R + 2, vx: 0, vy: -v }, h = 1 / 120;
   for (let t = 0; t < 20; t += h) { rk4(sys, s, h, 0, 0, t, DRAG, 0); s.y = R; s.x = 0; }
-  assert.ok(Math.abs(-s.vy - 12) < 0.1, 'falls at ' + -s.vy);
+  assert.ok(Math.abs(-s.vy - 14) < 0.1, 'falls at ' + -s.vy);
 });
 
 test('ground contact stops a craft and reports how fast it hit', () => {
